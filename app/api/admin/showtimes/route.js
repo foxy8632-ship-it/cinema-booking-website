@@ -6,18 +6,34 @@ import { writeAudit } from "@/lib/audit";
 import { createDefaultSeatLayout, makeShowtimeSeats, normalizeSeatLayout } from "@/lib/seat-layouts";
 import { ensureSeatLayoutSchema, parseStoredSeatLayout } from "@/lib/seat-layout-schema";
 import { ensureScreenTypeCatalog } from "@/lib/screen-type-catalog";
+import { availabilityStatusSql, ensureShowtimeAvailabilitySchema, isValidAvailabilityDate, sqlDateTime } from "@/lib/showtime-availability";
+
+function parseAvailability(value) {
+  const item = value && typeof value === "object" ? value : {};
+  const normalized = {
+    publicVisibility: item.publicVisibility !== false,
+    manualBookingEnabled: item.manualBookingEnabled !== false,
+    announcementAt: item.announcementAt || null,
+    bookingOpensAt: item.bookingOpensAt || null,
+    bookingClosesAt: item.bookingClosesAt || null,
+  };
+  if (![normalized.announcementAt, normalized.bookingOpensAt, normalized.bookingClosesAt].every(isValidAvailabilityDate)) return { error: "Use valid announcement and booking date/time values." };
+  if (normalized.bookingOpensAt && normalized.bookingClosesAt && normalized.bookingClosesAt <= normalized.bookingOpensAt) return { error: "Booking close time must be later than booking open time." };
+  return { availability: normalized };
+}
 
 export async function GET(request) {
   const { error } = await requirePermission(request, "showtime:manage");
   if (error) return error;
   await ensureScreenTypeCatalog();
   await ensureSeatLayoutSchema();
+  await ensureShowtimeAvailabilitySchema();
   const [[movies], [cinemaRows], [showtimes], [seatLayouts]] = await Promise.all([
     pool.execute("SELECT id, title, runtime_minutes FROM movies WHERE status = 'published' ORDER BY title"),
     pool.execute(`SELECT c.id, c.name, c.city, a.id AS auditorium_id, a.name AS auditorium_name, a.screen_type, st.name AS screen_type_name FROM cinemas c
       JOIN auditoriums a ON a.cinema_id = c.id LEFT JOIN screen_types st ON st.id = a.screen_type
       WHERE c.status = 'active' AND a.status = 'active' ORDER BY c.display_order, c.name, a.name`),
-    pool.execute(`SELECT s.id, s.movie_id, s.cinema_id, s.start_at, s.status, m.title AS movie_title, c.name AS cinema_name, a.name AS auditorium_name,
+    pool.execute(`SELECT s.id, s.movie_id, s.cinema_id, s.auditorium_id, s.start_at, s.status, s.public_visibility, s.manual_booking_enabled, s.announcement_at, s.booking_opens_at, s.booking_closes_at, (${availabilityStatusSql()}) AS availability_status, m.title AS movie_title, c.name AS cinema_name, a.name AS auditorium_name,
       (SELECT COUNT(*) FROM showtime_seats ss WHERE ss.showtime_id = s.id) AS seat_count
       FROM showtimes s JOIN movies m ON m.id = s.movie_id JOIN cinemas c ON c.id = s.cinema_id JOIN auditoriums a ON a.id = s.auditorium_id
       WHERE s.status = 'scheduled'
@@ -39,6 +55,7 @@ export async function POST(request) {
   const { user, error } = await requirePermission(request, "showtime:manage");
   if (error) return error;
   await ensureSeatLayoutSchema();
+  await ensureShowtimeAvailabilitySchema();
   const b = await request.json().catch(() => ({}));
   const movieId = Number(b.movieId);
   if (!Number.isSafeInteger(movieId) || movieId < 1 || !Array.isArray(b.schedules) || !b.schedules.length) return jsonError("Choose a movie and at least one cinema/screen.");
@@ -52,7 +69,9 @@ export async function POST(request) {
       ? Object.fromEntries(Object.entries(submittedPrices).map(([category, price]) => [category, Number(price)]))
       : null;
     if (!prices || !Object.keys(prices).length || Object.keys(prices).length > 10 || !Object.values(prices).every((price) => Number.isSafeInteger(price) && price > 0 && price <= 100000000)) return jsonError("Enter valid whole-number seat prices for every selected screen.");
-    schedules.push({ cinemaId, auditoriumId, startAts, prices });
+    const availabilityResult = parseAvailability(schedule?.availability ?? b.availability);
+    if (availabilityResult.error) return jsonError(availabilityResult.error);
+    schedules.push({ cinemaId, auditoriumId, startAts, prices, availability: availabilityResult.availability });
   }
   const connection = await pool.getConnection();
   try {
@@ -95,8 +114,8 @@ export async function POST(request) {
           skippedCount++;
           continue;
         }
-        const [result] = await connection.execute(`INSERT INTO showtimes (movie_id, cinema_id, auditorium_id, start_at, end_at)
-          VALUES (?, ?, ?, ?, DATE_ADD(?, INTERVAL ? MINUTE))`, [movieId, schedule.cinemaId, schedule.auditoriumId, startAt, startAt, runtime]);
+        const [result] = await connection.execute(`INSERT INTO showtimes (movie_id, cinema_id, auditorium_id, start_at, end_at, public_visibility, manual_booking_enabled, announcement_at, booking_opens_at, booking_closes_at)
+          VALUES (?, ?, ?, ?, DATE_ADD(?, INTERVAL ? MINUTE), ?, ?, ?, ?, ?)`, [movieId, schedule.cinemaId, schedule.auditoriumId, startAt, startAt, runtime, schedule.availability.publicVisibility ? 1 : 0, schedule.availability.manualBookingEnabled ? 1 : 0, sqlDateTime(schedule.availability.announcementAt), sqlDateTime(schedule.availability.bookingOpensAt), sqlDateTime(schedule.availability.bookingClosesAt)]);
         await connection.execute("INSERT INTO showtime_seat_layouts (showtime_id, layout_json) VALUES (?, ?)", [result.insertId, JSON.stringify(seatTemplate)]);
         const seatLayout = makeShowtimeSeats(seatTemplate, screenPrices);
         const seatTuple = "(?, ?, ?, ?, ?, ?, ?, ?)";
@@ -117,4 +136,5 @@ export async function POST(request) {
   } catch { await connection.rollback(); return jsonError("Could not create showtime. Check that the auditorium schedule does not conflict.", 500); }
   finally { connection.release(); }
 }
+
 

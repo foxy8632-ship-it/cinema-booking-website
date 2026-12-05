@@ -50,12 +50,6 @@ export default function MovieDetails({ movieId }) {
   const [showScreenFilters, setShowScreenFilters] = useState(true);
 
   useEffect(() => {
-    setError("");
-    setShowtimesError("");
-    setSelectedDate("");
-    setCinemaSearch("");
-    setSelectedScreenTypes([]);
-
     Promise.all([
       fetch("/api/movies/" + movieId).then((r) =>
         readApiResponse(r, "Could not load this movie.")
@@ -70,11 +64,14 @@ export default function MovieDetails({ movieId }) {
         .catch(() => []),
     ])
       .then(([movieData, showResult, reviewData]) => {
+        setError("");
         setMovie(movieData.movie);
         const nextShows = showResult.data?.showtimes || [];
         setShows(nextShows);
         setSelectedDate(getShowDateKey(nextShows[0]?.start_at));
         setShowtimesError(showResult.error?.message || "");
+        setCinemaSearch("");
+        setSelectedScreenTypes([]);
         setReviews(reviewData);
         setPosterFailed(false);
       })
@@ -155,12 +152,14 @@ export default function MovieDetails({ movieId }) {
                 </div>}
                 <p className="showtime-result-count" aria-live="polite">{filteredShows.length} {filteredShows.length === 1 ? "showtime" : "showtimes"}{activeDateObject ? ` on ${activeDateObject.toLocaleDateString([], { month: "short", day: "numeric" })}` : ""}</p>
               </div>
-              {filteredShows.length ? <div className="showtime-list">{filteredShows.map((show) => (
-                <article className="showtime-card" key={show.id}>
-                  <div className="showtime-location"><CinemaPhoto url={show.cinema_photo_url} alt="" className="showtime-cinema-photo" /><div className="showtime-location-copy"><strong>{show.cinema_name}</strong><span>{show.city} · {show.auditorium_name} · {getScreenFilterLabel(show)}</span><span>{formatDateTime(show.start_at)}</span></div></div>
-                  <div className="showtime-action"><span>From {formatMoney(show.min_price)}</span><Link className="button button-small" href={`/book/${show.id}`}>Select seats</Link></div>
-                </article>
-              ))}</div> : <div className="empty-state compact-empty"><strong>No showtimes match these filters.</strong><span>Choose another date or clear your cinema and screen filters.</span>{hasFilters && <button type="button" className="button button-quiet button-small" onClick={resetShowtimeFilters}>Reset filters</button>}</div>}
+              {filteredShows.length ? <div className="showtime-list">{filteredShows.map((show) => {
+                const canBook = Number(show.can_book) === 1;
+                const availabilityLabel = show.availability_status === "announced" ? "Coming soon" : show.availability_status === "booking_closed" ? "Booking closed" : "Booking open";
+                return <article className="showtime-card" key={show.id}>
+                  <div className="showtime-location"><CinemaPhoto url={show.cinema_photo_url} alt="" className="showtime-cinema-photo" /><div className="showtime-location-copy"><strong>{show.cinema_name}</strong><span>{show.city} · {show.auditorium_name} · {getScreenFilterLabel(show)}</span><span>{formatDateTime(show.start_at)}</span>{!canBook && <small className="showtime-availability-note">{availabilityLabel}{show.availability_status === "announced" && show.booking_opens_at ? ` · Opens ${formatDateTime(show.booking_opens_at)}` : ""}</small>}</div></div>
+                  <div className="showtime-action"><span>From {formatMoney(show.min_price)}</span>{canBook ? <Link className="button button-small" href={`/book/${show.id}`}>Select seats</Link> : <span className="showtime-availability-badge">{availabilityLabel}</span>}</div>
+                </article>;
+              })}</div> : <div className="empty-state compact-empty"><strong>No showtimes match these filters.</strong><span>Choose another date or clear your cinema and screen filters.</span>{hasFilters && <button type="button" className="button button-quiet button-small" onClick={resetShowtimeFilters}>Reset filters</button>}</div>}
             </> : <div className="empty-state compact-empty"><strong>No showtimes are available.</strong><span>Check back after the cinema publishes a schedule.</span></div>}
           </section>
         </div>

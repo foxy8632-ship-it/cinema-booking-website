@@ -102,3 +102,4 @@ The cinema plan PDF is used as a route and layout reference. The three ZIP proje
 ### Seat layouts
 
 Open **Admin → Seat layouts** and select a cinema screen to set that screen's name and named layout preset. Each screen has an independent saved layout. Edit, duplicate, reorder, or remove rows; adjust left/right margins and spacing; and use **Aisles & screen** to add/move/resize vertical aisles and set screen width, distance, and alignment. Seat categories and THB prices remain editable. Layout changes can be undone or redone, and unsaved changes can be discarded. Saved layouts are copied into newly scheduled showtimes with a visual snapshot; existing showtimes, seat IDs, bookings, reservations, and ticket prices remain unchanged.
+
