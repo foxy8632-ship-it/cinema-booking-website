@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { pool } from "@/lib/db";
 import { jsonError } from "@/lib/http";
-import { ensureSeatLayoutSchema } from "@/lib/seat-layout-schema";
+import { ensureSeatLayoutSchema, parseStoredSeatLayout } from "@/lib/seat-layout-schema";
 
 export async function GET(_request,context){
  const {id}=await context.params;
@@ -16,7 +16,7 @@ export async function GET(_request,context){
     CASE WHEN layout_column=0 THEN seat_number ELSE layout_column END AS layout_column,
     CASE WHEN status='held' AND hold_expires_at<=NOW() THEN 'available' ELSE status END AS display_status
     FROM showtime_seats WHERE showtime_id=? ORDER BY layout_row,row_label,layout_column,seat_number`,[id]);
-  return NextResponse.json({showtime:shows[0],seats});
+  const [savedLayout]=await pool.execute("SELECT layout_json FROM showtime_seat_layouts WHERE showtime_id=?",[id]);
+  return NextResponse.json({showtime:shows[0],seats,layout:parseStoredSeatLayout(savedLayout[0]?.layout_json)});
  }catch{return jsonError("Could not load the seat map.",500)}
 }
-

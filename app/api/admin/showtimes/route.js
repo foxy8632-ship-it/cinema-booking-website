@@ -3,7 +3,7 @@ import { pool } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
 import { jsonError } from "@/lib/http";
 import { writeAudit } from "@/lib/audit";
-import { createDefaultSeatLayout, makeShowtimeSeats } from "@/lib/seat-layouts";
+import { createDefaultSeatLayout, makeShowtimeSeats, normalizeSeatLayout } from "@/lib/seat-layouts";
 import { ensureSeatLayoutSchema, parseStoredSeatLayout } from "@/lib/seat-layout-schema";
 import { ensureScreenTypeCatalog } from "@/lib/screen-type-catalog";
 
@@ -74,7 +74,7 @@ export async function POST(request) {
         continue;
       }
       const [savedLayouts] = await connection.execute("SELECT layout_json FROM auditorium_seat_layouts WHERE auditorium_id = ? FOR UPDATE", [schedule.auditoriumId]);
-      const seatTemplate = parseStoredSeatLayout(savedLayouts[0]?.layout_json) || createDefaultSeatLayout(screens[0].screen_type, screens[0].name);
+      const seatTemplate = normalizeSeatLayout(parseStoredSeatLayout(savedLayouts[0]?.layout_json) || createDefaultSeatLayout(screens[0].screen_type, screens[0].name));
       const categories = seatTemplate.categories || [];
       const screenPrices = Object.fromEntries(categories.map((category) => [category.name, schedule.prices[category.name]]));
       if (!categories.length || !seatTemplate.rows?.length || categories.some((category) => !Number.isSafeInteger(screenPrices[category.name]) || screenPrices[category.name] <= 0)) {
@@ -97,6 +97,7 @@ export async function POST(request) {
         }
         const [result] = await connection.execute(`INSERT INTO showtimes (movie_id, cinema_id, auditorium_id, start_at, end_at)
           VALUES (?, ?, ?, ?, DATE_ADD(?, INTERVAL ? MINUTE))`, [movieId, schedule.cinemaId, schedule.auditoriumId, startAt, startAt, runtime]);
+        await connection.execute("INSERT INTO showtime_seat_layouts (showtime_id, layout_json) VALUES (?, ?)", [result.insertId, JSON.stringify(seatTemplate)]);
         const seatLayout = makeShowtimeSeats(seatTemplate, screenPrices);
         const seatTuple = "(?, ?, ?, ?, ?, ?, ?, ?)";
         for (let offset = 0; offset < seatLayout.length; offset += 300) {
@@ -116,5 +117,4 @@ export async function POST(request) {
   } catch { await connection.rollback(); return jsonError("Could not create showtime. Check that the auditorium schedule does not conflict.", 500); }
   finally { connection.release(); }
 }
-
 
