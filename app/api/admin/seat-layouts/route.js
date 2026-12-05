@@ -4,7 +4,7 @@ import { requirePermission } from "@/lib/auth";
 import { writeAudit } from "@/lib/audit";
 import { jsonError } from "@/lib/http";
 import { createDefaultSeatLayout, normalizeSeatLayout } from "@/lib/seat-layouts";
-import { ensureImaxLayoutPreset, ensureSeatLayoutSchema, parseStoredSeatLayout } from "@/lib/seat-layout-schema";
+import { ensureSeatLayoutSchema, parseStoredSeatLayout } from "@/lib/seat-layout-schema";
 import { ensureScreenTypeCatalog } from "@/lib/screen-type-catalog";
 import { validateSeatLayout } from "@/lib/seat-layout-validation";
 
@@ -12,7 +12,7 @@ export async function GET(request){
  const {error}=await requirePermission(request,"showtime:manage");
  if(error)return error;
  try{
-  await ensureScreenTypeCatalog();await ensureSeatLayoutSchema();await ensureImaxLayoutPreset();
+  await ensureScreenTypeCatalog();await ensureSeatLayoutSchema();
   const [[screens],[saved]] = await Promise.all([
    pool.execute(`SELECT c.id AS cinema_id,c.name AS cinema_name,c.city,a.id AS auditorium_id,a.name AS auditorium_name,a.screen_type,a.status AS auditorium_status,st.name AS screen_type_name
     FROM cinemas c JOIN auditoriums a ON a.cinema_id=c.id LEFT JOIN screen_types st ON st.id=a.screen_type
@@ -59,7 +59,6 @@ export async function PUT(request){
    ON DUPLICATE KEY UPDATE layout_json=VALUES(layout_json),updated_by_user_id=VALUES(updated_by_user_id)`,[auditoriumId,JSON.stringify(layout),user.id]);
   await writeAudit(connection,user.id,"seat_layout.updated","auditorium",auditoriumId,{screenName,presetName:layout.presetName,rows:layout.rows.length,seats:layout.rows.reduce((sum,row)=>sum+row.seats.length,0),categories:layout.categories.length});
   await connection.commit();
-  await ensureImaxLayoutPreset();
   return NextResponse.json({ok:true,layout,screenName});
  }catch{await connection.rollback();return jsonError("Could not save the seat layout.",500)}
  finally{connection.release()}
