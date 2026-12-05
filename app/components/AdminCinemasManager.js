@@ -3,12 +3,20 @@
 import { useEffect, useState } from "react";
 import { readApiResponse } from "@/lib/api-response";
 import CinemaPhoto from "@/app/components/CinemaPhoto";
-import { SCREEN_PRESETS } from "@/lib/screen-presets";
+import { getScreenPreset } from "@/lib/screen-presets";
 
 const EMPTY = { name: "", city: "", address: "", photo_url: "", auditorium: "Screen 1" };
 
 export default function AdminCinemasManager() {
   const [cinemas, setCinemas] = useState([]);
+  const [screenTypes, setScreenTypes] = useState([]);
+  const [firstScreenType, setFirstScreenType] = useState("custom");
+  const [newScreenTypeName, setNewScreenTypeName] = useState("");
+  const [editingScreenTypeId, setEditingScreenTypeId] = useState(null);
+  const [editingScreenTypeName, setEditingScreenTypeName] = useState("");
+  const [screenTypeSaving, setScreenTypeSaving] = useState(false);
+  const [screenTypeError, setScreenTypeError] = useState("");
+  const [screenTypeMessage, setScreenTypeMessage] = useState("");
   const [form, setForm] = useState(EMPTY);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -19,9 +27,14 @@ export default function AdminCinemasManager() {
   const photoPreviewError = failedPhotoUrl === photoUrl;
 
   async function load() {
-    const response = await fetch("/api/admin/cinemas");
-    const data = await readApiResponse(response, "Could not load cinemas.");
-    setCinemas(data.cinemas);
+    const [cinemaResponse, typeResponse] = await Promise.all([fetch("/api/admin/cinemas"), fetch("/api/admin/screen-types")]);
+    const [cinemaData, typeData] = await Promise.all([
+      readApiResponse(cinemaResponse, "Could not load cinemas."),
+      readApiResponse(typeResponse, "Could not load screen types."),
+    ]);
+    setCinemas(cinemaData.cinemas);
+    setScreenTypes(typeData.screenTypes);
+    setFirstScreenType((current) => typeData.screenTypes.some((type) => type.id === current) ? current : typeData.screenTypes[0]?.id || "");
   }
 
   useEffect(() => { load().catch((err) => setError(err.message)); }, []);
@@ -41,7 +54,7 @@ export default function AdminCinemasManager() {
       const response = await fetch(isEdit ? `/api/admin/cinemas/${editId}` : "/api/admin/cinemas", {
         method: isEdit ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(isEdit ? payload : { ...payload, first_screen_type: firstScreenType }),
       });
       await readApiResponse(response, "Could not save cinema.");
       setMessage(isEdit ? "Cinema and screen changes saved." : "Cinema and first auditorium created.");
@@ -75,7 +88,7 @@ export default function AdminCinemasManager() {
       return;
     }
     setScreenDrafts((current) => [...current, {
-      localKey: crypto.randomUUID(), id: null, name: "", screen_type: "custom", status: "active", remove: false,
+      localKey: crypto.randomUUID(), id: null, name: "", screen_type: screenTypes.find((type) => type.id === "custom")?.id || screenTypes[0]?.id || "", status: "active", remove: false,
     }]);
     setError("");
   }
@@ -125,6 +138,51 @@ export default function AdminCinemasManager() {
     setFailedPhotoUrl("");
   }
 
+  async function addScreenType(event) {
+    event.preventDefault();
+    setScreenTypeSaving(true);
+    setScreenTypeError("");
+    setScreenTypeMessage("");
+    try {
+      const response = await fetch("/api/admin/screen-types", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: newScreenTypeName }) });
+      const data = await readApiResponse(response, "Could not add the screen type.");
+      setNewScreenTypeName("");
+      setScreenTypeMessage(`Screen type “${data.screenType.name}” added.`);
+      await load();
+    } catch (err) { setScreenTypeError(err.message); }
+    finally { setScreenTypeSaving(false); }
+  }
+
+  async function renameScreenType(event) {
+    event.preventDefault();
+    setScreenTypeSaving(true);
+    setScreenTypeError("");
+    setScreenTypeMessage("");
+    try {
+      const response = await fetch(`/api/admin/screen-types/${encodeURIComponent(editingScreenTypeId)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: editingScreenTypeName }) });
+      const data = await readApiResponse(response, "Could not rename the screen type.");
+      setEditingScreenTypeId(null);
+      setEditingScreenTypeName("");
+      setScreenTypeMessage(`Screen type renamed to “${data.screenType.name}”.`);
+      await load();
+    } catch (err) { setScreenTypeError(err.message); }
+    finally { setScreenTypeSaving(false); }
+  }
+
+  async function deleteScreenType(screenType) {
+    if (!window.confirm(`Delete the screen type “${screenType.name}”? Screens currently using it must be reassigned first.`)) return;
+    setScreenTypeSaving(true);
+    setScreenTypeError("");
+    setScreenTypeMessage("");
+    try {
+      const response = await fetch(`/api/admin/screen-types/${encodeURIComponent(screenType.id)}`, { method: "DELETE" });
+      await readApiResponse(response, "Could not delete the screen type.");
+      setScreenTypeMessage(`Screen type “${screenType.name}” deleted.`);
+      await load();
+    } catch (err) { setScreenTypeError(err.message); }
+    finally { setScreenTypeSaving(false); }
+  }
+
   return <>
     <section className="admin-panel">
       <h2>{editId ? "Edit cinema" : "Add a cinema"}</h2>
@@ -132,6 +190,7 @@ export default function AdminCinemasManager() {
         {[["name", "Cinema name"], ["city", "City"], ["address", "Address"], ...(!editId ? [["auditorium", "First screen name"]] : [])].map(([key, label]) => (
           <label key={key}>{label}<input required={key !== "address"} value={form[key]} onChange={(event) => setForm({ ...form, [key]: event.target.value })} /></label>
         ))}
+        {!editId && <label>First screen type<select required value={firstScreenType} onChange={(event) => setFirstScreenType(event.target.value)}>{screenTypes.map((type) => <option key={type.id} value={type.id}>{type.name}</option>)}</select></label>}
         {editId && <section className="cinema-screen-editor form-full" aria-labelledby="cinema-screen-editor-title">
           <div className="cinema-screen-editor-heading">
             <strong id="cinema-screen-editor-title">Screens ({screenDrafts.filter((screen) => screen.status === "active").length} active)</strong>
@@ -144,7 +203,7 @@ export default function AdminCinemasManager() {
               const isNew = screen.id === null;
               return <div className={`cinema-screen-row ${isActive ? "" : "is-inactive"}`} key={screen.localKey}>
                 <label>Screen name<input required={isActive} disabled={!isActive} maxLength={100} value={screen.name} onChange={(event) => updateScreenDraft(screen.localKey, { name: event.target.value })} /></label>
-                <label>Screen type<select disabled={!isActive} value={screen.screen_type} onChange={(event) => updateScreenDraft(screen.localKey, { screen_type: event.target.value })}>{SCREEN_PRESETS.map((preset) => <option key={preset.id} value={preset.id}>{preset.label}</option>)}</select></label>
+                <label>Screen type<select value={screen.screen_type} onChange={(event) => updateScreenDraft(screen.localKey, { screen_type: event.target.value })}>{screenTypes.map((type) => <option key={type.id} value={type.id}>{type.name}</option>)}</select></label>
                 <span className="cinema-screen-status">{isNew ? "New screen" : isActive ? "Active" : "Inactive"}</span>
                 <button type="button" className={`button button-small ${isActive ? "button-quiet" : ""}`} onClick={() => removeOrRestoreScreen(screen)}>{isNew ? "Remove" : isActive ? "Remove" : "Restore"}</button>
                 {!isNew && !isActive && <span className="cinema-screen-summary">Past showtimes, if any, stay in the records. Restore this screen to use it again.</span>}
@@ -163,6 +222,29 @@ export default function AdminCinemasManager() {
       {error && <div className="notice notice-error">{error}</div>}
       {message && <div className="notice notice-success">{message}</div>}
     </section>
+    <section className="admin-panel admin-list-panel screen-type-panel">
+      <h2>Screen types ({screenTypes.length})</h2>
+      <p className="field-help">Add and rename screen types for cinemas. Reassign every screen before deleting a type that is in use.</p>
+      {screenTypeError && <div className="notice notice-error">{screenTypeError}</div>}
+      {screenTypeMessage && <div className="notice notice-success">{screenTypeMessage}</div>}
+      <form className="screen-type-add-form" onSubmit={addScreenType}>
+        <label>New screen type name<input required maxLength={80} value={newScreenTypeName} onChange={(event) => setNewScreenTypeName(event.target.value)} placeholder="For example, IMAX" /></label>
+        <button className="button button-small" disabled={screenTypeSaving}>Add type</button>
+      </form>
+      <div className="screen-type-catalog">
+        {screenTypes.map((type) => <div className="screen-type-catalog-row" key={type.id}>
+          {editingScreenTypeId === type.id
+            ? <form className="screen-type-rename-form" onSubmit={renameScreenType}>
+              <label className="sr-only" htmlFor={`screen-type-${type.id}`}>Rename {type.name}</label>
+              <input id={`screen-type-${type.id}`} required maxLength={80} value={editingScreenTypeName} onChange={(event) => setEditingScreenTypeName(event.target.value)} />
+              <button className="button button-small" disabled={screenTypeSaving}>Save</button>
+              <button type="button" className="button button-small button-quiet" onClick={() => setEditingScreenTypeId(null)}>Cancel</button>
+            </form>
+            : <><div className="screen-type-catalog-name"><strong>{type.name}</strong><span>{type.usage_count} {type.usage_count === 1 ? "screen" : "screens"} using this type</span></div>
+              <div className="screen-type-catalog-actions"><button className="button button-small button-quiet" disabled={screenTypeSaving} onClick={() => { setEditingScreenTypeId(type.id); setEditingScreenTypeName(type.name); }}>Rename</button><button className="button button-small button-danger" disabled={screenTypeSaving || type.usage_count > 0 || screenTypes.length <= 1} title={type.usage_count > 0 ? "Reassign screens before deleting this type." : undefined} onClick={() => deleteScreenType(type)}>Delete</button></div></>}
+        </div>)}
+      </div>
+    </section>
     <section className="admin-panel admin-list-panel">
       <h2>Locations ({cinemas.length})</h2>
       <div className="admin-table-wrap"><table className="admin-table">
@@ -171,7 +253,7 @@ export default function AdminCinemasManager() {
           <td><CinemaPhoto url={cinema.photo_url} alt="" className="cinema-admin-thumb" /></td>
           <td><strong>{cinema.name}</strong><br />{cinema.city}</td>
           <td>{cinema.address || "—"}</td>
-          <td>{cinema.auditoriums.map((screen) => `${screen.name}${screen.status === "inactive" ? " (inactive)" : ""}`).join(", ") || "—"}</td>
+          <td>{cinema.auditoriums.map((screen) => `${screen.name} · ${screen.screen_type_name || getScreenPreset(screen.screen_type, screen.name).label}${screen.status === "inactive" ? " (inactive)" : ""}`).join(", ") || "—"}</td>
           <td>{cinema.status}</td>
           <td className="cinema-actions"><button className="button button-small" onClick={() => edit(cinema)}>Edit cinema &amp; screens</button> <button className="button button-small button-quiet" onClick={() => toggleStatus(cinema)}>{cinema.status === "active" ? "Deactivate" : "Activate"}</button></td>
         </tr>)}</tbody>
