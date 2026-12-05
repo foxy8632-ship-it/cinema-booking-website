@@ -59,17 +59,23 @@ export default function AdminSeatLayoutsManager() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([
+    Promise.allSettled([
       fetch("/api/admin/seat-layouts").then(async (response) => readApiResponse(response, "Could not load the screen seat layouts.")),
       fetch("/api/admin/seat-layout-presets").then(async (response) => readApiResponse(response, "Could not load seat layout presets.")),
     ])
-      .then(([data, presetData]) => {
+      .then(([screenResult, presetResult]) => {
         if (!active) return;
+        if (screenResult.status === "rejected") throw screenResult.reason;
+        const data = screenResult.value;
         const items = data.cinemas || [];
         setCinemas(items);
-        const savedPresets = presetData.presets || [];
-        setPresets(savedPresets);
-        if (savedPresets[0]) { setSelectedPresetId(savedPresets[0].id); setPresetNameDraft(savedPresets[0].name); }
+        if (presetResult.status === "fulfilled") {
+          const savedPresets = presetResult.value.presets || [];
+          setPresets(savedPresets);
+          if (savedPresets[0]) { setSelectedPresetId(savedPresets[0].id); setPresetNameDraft(savedPresets[0].name); }
+        } else {
+          setError(`Screen layouts loaded, but the preset library could not be loaded: ${presetResult.reason.message}`);
+        }
         const first = items.flatMap((cinema) => cinema.auditoriums || [])[0];
         if (first) {
           const next = normalizeSeatLayout(first.layout);
