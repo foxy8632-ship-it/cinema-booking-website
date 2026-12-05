@@ -3,11 +3,13 @@ import { NextResponse } from "next/server";
 import { requirePermission } from "@/lib/auth";
 import { pool } from "@/lib/db";
 import { cleanText, jsonError } from "@/lib/http";
-import { getScreenPreset, inferScreenType } from "@/lib/screen-presets";
+import { inferScreenType } from "@/lib/screen-presets";
+import { ensureScreenTypeCatalog } from "@/lib/screen-type-catalog";
 
 export async function PATCH(request, context) {
   const { user, error } = await requirePermission(request, "*");
   if (error) return error;
+  await ensureScreenTypeCatalog();
   const { id } = await context.params;
   const body = await request.json().catch(() => ({}));
   const name = cleanText(body.name, 120);
@@ -38,16 +40,19 @@ export async function PATCH(request, context) {
     let screenSummary;
     if (Array.isArray(body.auditoriums)) {
       if (body.auditoriums.length > 100) throw Object.assign(new Error("A cinema can have at most 100 screens."), { status: 400 });
+      const [typeRows] = await connection.execute("SELECT id FROM screen_types FOR UPDATE");
+      const typeIds = new Set(typeRows.map((type) => type.id));
       const [existingScreens] = await connection.execute("SELECT id, name, screen_type, status FROM auditoriums WHERE cinema_id = ? ORDER BY id FOR UPDATE", [id]);
       const existingById = new Map(existingScreens.map((screen) => [String(screen.id), screen]));
       const submitted = body.auditoriums.map((screen) => {
         const rawId = screen?.id;
         const screenId = rawId === null || rawId === undefined || rawId === "" ? null : Number(rawId);
         const screenName = cleanText(screen?.name, 100);
-        const screenType = getScreenPreset(screen?.screen_type, screenName).id || inferScreenType(screenName);
+        const requestedType = cleanText(screen?.screen_type, 40) || inferScreenType(screenName);
+        const screenType = typeIds.has(requestedType) ? requestedType : null;
         const screenStatus = ["active", "inactive"].includes(screen?.status) ? screen.status : null;
-        if ((screenId !== null && (!Number.isSafeInteger(screenId) || screenId < 1)) || !screenStatus) {
-          throw Object.assign(new Error("One of the screen entries is invalid."), { status: 400 });
+        if ((screenId !== null && (!Number.isSafeInteger(screenId) || screenId < 1)) || !screenStatus || !screenType) {
+          throw Object.assign(new Error("One of the screen entries is invalid or uses an unknown screen type."), { status: 400 });
         }
         if (screenId === null && screenStatus !== "active") {
           throw Object.assign(new Error("New screens must be active."), { status: 400 });
@@ -80,7 +85,7 @@ export async function PATCH(request, context) {
           throw Object.assign(new Error(`Cancel upcoming showtimes on “${screen.name}” before removing it.`), { status: 409 });
         }
         if (desiredStatus === "inactive" && removeRequested && usage.total === 0) return { ...screen, action: "delete" };
-        if (desiredStatus === "inactive") return { ...screen, status: "inactive", action: "keep" };
+        if (desiredStatus === "inactive") return { ...screen, name: requested?.name || screen.name, screen_type: requested?.screenType || screen.screen_type, status: "inactive", action: "keep" };
         return { ...screen, name: requested.name, screen_type: requested.screenType, status: "active", action: "keep" };
       });
       const newScreens = submitted.filter((screen) => screen.id === null);

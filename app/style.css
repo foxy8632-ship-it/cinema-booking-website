@@ -544,6 +544,20 @@ h3 { line-height: 1.22; }
 .cinema-screen-row.is-inactive { background: #f2f4f6; }
 .cinema-screen-row.is-inactive input { color: #78848f; background: #f4f5f6; }
 .cinema-screen-status { padding-bottom: 9px; color: #71808c; font-size: .78rem; font-weight: 700; }
+.screen-type-panel > .field-help { margin: -8px 0 12px; }
+.screen-type-add-form { display: flex; align-items: end; flex-wrap: wrap; gap: 9px; margin-bottom: 13px; }
+.screen-type-add-form label { width: min(100%,420px); display: flex; flex-direction: column; gap: 5px; color: #536372; font-size: .76rem; font-weight: 700; }
+.screen-type-add-form input, .screen-type-rename-form input { min-height: 40px; padding: 8px 10px; border: 1px solid #cbd4dc; border-radius: 8px; color: #24313c; background: white; }
+.screen-type-add-form .button { min-height: 40px; }
+.screen-type-catalog { display: grid; gap: 7px; }
+.screen-type-catalog-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 11px; border: 1px solid #e0e6ec; border-radius: 8px; background: #fbfcfd; }
+.screen-type-catalog-name { min-width: 0; display: flex; flex-direction: column; gap: 2px; color: #34424c; }
+.screen-type-catalog-name span { color: #78848f; font-size: .7rem; }
+.screen-type-catalog-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.screen-type-catalog-row button:disabled { opacity: .48; cursor: not-allowed; }
+.screen-type-rename-form { width: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+.screen-type-rename-form input { flex: 1; min-width: 160px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; clip-path: inset(50%); }
 .cinema-inactive-count { display: block; margin-top: 3px; color: #7b8791; font-size: .72rem; }
 .admin-table .empty-screenings-cell { padding: 22px 12px; color: #78848f; text-align: center; }
 .movie-drag-handle { width: 36px; min-width: 36px !important; padding: 0 !important; color: #46515b; cursor: grab; touch-action: none; }
@@ -579,5 +593,7 @@ h3 { line-height: 1.22; }
   .cinema-screen-row { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .cinema-screen-status { grid-column: 1; grid-row: 2; justify-self: start; }
   .cinema-screen-row button { grid-column: 2; grid-row: 2; justify-self: end; }
+  .screen-type-catalog-row { align-items: flex-start; }
+  .screen-type-catalog-actions { justify-content: end; }
 }
 

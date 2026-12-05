@@ -4,14 +4,17 @@ import { requirePermission } from "@/lib/auth";
 import { jsonError } from "@/lib/http";
 import { writeAudit } from "@/lib/audit";
 import { buildSeatLayout, getScreenPreset } from "@/lib/screen-presets";
+import { ensureScreenTypeCatalog } from "@/lib/screen-type-catalog";
 
 export async function GET(request) {
   const { error } = await requirePermission(request, "showtime:manage");
   if (error) return error;
+  await ensureScreenTypeCatalog();
   const [[movies], [cinemaRows], [showtimes]] = await Promise.all([
     pool.execute("SELECT id, title, runtime_minutes FROM movies WHERE status = 'published' ORDER BY title"),
-    pool.execute(`SELECT c.id, c.name, c.city, a.id AS auditorium_id, a.name AS auditorium_name, a.screen_type FROM cinemas c
-      JOIN auditoriums a ON a.cinema_id = c.id WHERE c.status = 'active' AND a.status = 'active' ORDER BY c.display_order, c.name, a.name`),
+    pool.execute(`SELECT c.id, c.name, c.city, a.id AS auditorium_id, a.name AS auditorium_name, a.screen_type, st.name AS screen_type_name FROM cinemas c
+      JOIN auditoriums a ON a.cinema_id = c.id LEFT JOIN screen_types st ON st.id = a.screen_type
+      WHERE c.status = 'active' AND a.status = 'active' ORDER BY c.display_order, c.name, a.name`),
     pool.execute(`SELECT s.id, s.movie_id, s.cinema_id, s.start_at, s.status, m.title AS movie_title, c.name AS cinema_name, a.name AS auditorium_name,
       (SELECT COUNT(*) FROM showtime_seats ss WHERE ss.showtime_id = s.id) AS seat_count
       FROM showtimes s JOIN movies m ON m.id = s.movie_id JOIN cinemas c ON c.id = s.cinema_id JOIN auditoriums a ON a.id = s.auditorium_id
@@ -21,7 +24,7 @@ export async function GET(request) {
   const cinemaMap = new Map();
   for (const row of cinemaRows) {
     if (!cinemaMap.has(row.id)) cinemaMap.set(row.id, { id: row.id, name: row.name, city: row.city, auditoriums: [] });
-    cinemaMap.get(row.id).auditoriums.push({ auditorium_id: row.auditorium_id, auditorium_name: row.auditorium_name, screen_type: row.screen_type });
+    cinemaMap.get(row.id).auditoriums.push({ auditorium_id: row.auditorium_id, auditorium_name: row.auditorium_name, screen_type: row.screen_type, screen_type_name: row.screen_type_name });
   }
   const cinemas = [...cinemaMap.values()];
   return NextResponse.json({ movies, cinemas, showtimes });
@@ -105,3 +108,4 @@ export async function POST(request) {
   } catch { await connection.rollback(); return jsonError("Could not create showtime. Check that the auditorium schedule does not conflict.", 500); }
   finally { connection.release(); }
 }
+
