@@ -21,7 +21,7 @@ A Next.js App Router and MySQL cinema booking MVP based on the supplied CRUD, au
 1. Install Node.js 20.9 or newer and MySQL 8 or compatible MariaDB.
 2. Copy `env.example` to `.env.local`. Set the MySQL connection, a long random `JWT_SECRET`, and the initial Admin email/password (at least 12 characters). Keep `.env.local` private.
 3. Install packages with `npm install`.
-4. Create the database tables with `npm run db:init`, or import `database/schema.sql` in MySQL. For an existing database, apply each missing migration by filename: `001_refund_decisions.sql` (only if not previously applied), `002_movie_poster_crop.sql`, `003_cinema_photos.sql`, `004_thb_seat_categories.sql`, `005_movie_display_order.sql`, `006_cinema_display_order.sql`, `007_screen_presets_and_seat_categories.sql`, and `006_payments_promos.sql`. The two `006_` files contain separate upgrades. Run each migration once; fresh installs from `schema.sql` already include these changes. Migration 004 renames seat categories and rescales demo MMK-style values by 100; it is not an exchange-rate conversion and must not be run on real-money data.
+4. Create the database tables with `npm run db:init`, or import `database/schema.sql` in MySQL. For an existing database, apply each missing migration by filename: `001_refund_decisions.sql` (only if not previously applied), `002_movie_poster_crop.sql`, `003_cinema_photos.sql`, `004_thb_seat_categories.sql`, `005_movie_display_order.sql`, `006_cinema_display_order.sql`, `007_screen_presets_and_seat_categories.sql`, `008_screen_type_catalog.sql`, and `006_payments_promos.sql`. The two `006_` files contain separate upgrades. Run each migration once; fresh installs from `schema.sql` already include these changes. Migration 004 renames seat categories and rescales demo MMK-style values by 100; it is not an exchange-rate conversion and must not be run on real-money data.
 5. Create the demo Admin and sample cinema, movies, showtime and seats with `npm run db:seed`.
 6. Start the site with `npm run dev`, then open `http://localhost:3000`.
 
@@ -47,7 +47,7 @@ Movie posters are entered as direct HTTP/HTTPS image URLs in Admin → Movies. T
 
 Cinema photos are entered as direct HTTP/HTTPS image URLs in Admin → Cinemas. They appear on the public Cinemas page and beside each cinema's showtimes. Existing cinema records need a photo URL added by an Admin; without one, the UI shows its cinema icon fallback.
 
-New cinemas start with 4DX, GLS, Screen X, LED, Dolby Atmos and VIP Cinema screens. Admins can add missing presets or custom screens, reorder cinemas for the public catalog, and schedule selected movies across multiple screens, dates and times. Each screen type provides its own seat layout and price categories. Bulk cancellation can remove upcoming screenings for one movie across all cinemas or a selected group; paid bookings are marked for refund review.
+The screen type catalog starts with 4DX, GLS, Screen X, LED, Dolby Atmos, VIP Cinema and Normal screen. Admins can add, rename and delete unused types in Admin → Cinemas. Screen type IDs stay stable when names change, and a type cannot be deleted while cinema screens use it. New screen types use the standard seat layout and price categories; the built-in types keep their preset layouts. Admins can add screens, reorder cinemas for the public catalog, and schedule selected movies across multiple screens, dates and times. Bulk cancellation can remove upcoming screenings for one movie across all cinemas or a selected group; paid bookings are marked for refund review.
 
 Admin movie deletion is permanent and also removes that movie's showtimes, bookings/tickets, demo payment rows and reviews. The confirmation dialog lists this effect before deletion.
 
@@ -96,3 +96,4 @@ The cinema plan PDF is used as a route and layout reference. The three ZIP proje
 ## Configuration
 
 `NEXT_PUBLIC_CURRENCY` is set to `THB` by default. `BOOKING_CANCELLATION_HOURS` controls the customer cancellation cutoff for paid bookings. `PROMPTPAY_ID` (mobile 10 digits, national/tax ID 13 or e-wallet 15), `PAYMENT_VERIFY_MINUTES` (default 30) and `DEMO_PAYMENT_ENABLED` (default true) control payments.
+
