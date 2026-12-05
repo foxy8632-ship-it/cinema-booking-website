@@ -5,7 +5,7 @@ import { formatMoney } from "@/lib/format";
 import { createDefaultSeatLayout, getSeatMapGeometry, normalizeSeatLayout } from "@/lib/seat-layouts";
 import { readApiResponse } from "@/lib/api-response";
 
-const PRESETS = [["4dx", "4DX"], ["gls", "GLS"], ["screen-x", "Screen X"], ["led", "LED"], ["dolby-atmos", "Dolby Atmos"], ["vip-cinema", "VIP Cinema"], ["custom", "Normal screen"]];
+const PRESETS = [["4dx", "4DX"], ["gls", "GLS"], ["screen-x", "Screen X"], ["led", "LED"], ["dolby-atmos", "Dolby Atmos"], ["vip-cinema", "VIP Cinema"], ["imax", "IMAX"], ["custom", "Normal screen"]];
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const maxPosition = (row) => Math.max(0, ...(row?.seats || []).map((seat) => Number(seat.position) || 0));
 
