@@ -67,6 +67,23 @@ CREATE TABLE IF NOT EXISTS auditoriums (
     REFERENCES cinemas(id) ON DELETE RESTRICT
 );
 
+CREATE TABLE IF NOT EXISTS screen_types (
+  id VARCHAR(40) NOT NULL PRIMARY KEY,
+  name VARCHAR(80) NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_screen_type_name (name)
+);
+
+INSERT IGNORE INTO screen_types (id, name) VALUES
+  ('4dx', '4DX'),
+  ('gls', 'GLS'),
+  ('screen-x', 'Screen X'),
+  ('led', 'LED'),
+  ('dolby-atmos', 'Dolby Atmos'),
+  ('vip-cinema', 'VIP Cinema'),
+  ('custom', 'Normal screen');
+
 CREATE TABLE IF NOT EXISTS showtimes (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   movie_id BIGINT UNSIGNED NOT NULL,
@@ -217,3 +234,4 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   KEY idx_audit_created (created_at),
   CONSTRAINT fk_audit_actor FOREIGN KEY (actor_user_id) REFERENCES users(id) ON DELETE SET NULL
 );
+
