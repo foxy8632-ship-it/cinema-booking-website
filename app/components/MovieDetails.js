@@ -6,6 +6,31 @@ import { formatDateTime, formatMoney } from "@/lib/format";
 import { posterCropStyle } from "@/lib/poster-crop";
 import CinemaPhoto from "@/app/components/CinemaPhoto";
 import { readApiResponse } from "@/lib/api-response";
+import { SCREEN_PRESETS } from "@/lib/screen-presets";
+
+const SCREEN_FILTER_ORDER = ["IMAX", "4DX", "LED", "Dolby Atmos", "GLS", "Screen X", "VIP Cinema", "Custom screen"];
+
+function parseShowtimeDate(value) {
+  if (!value) return null;
+  const parsed = new Date(String(value).replace(" ", "T"));
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+function getShowDateKey(value) {
+  const date = parseShowtimeDate(value);
+  if (!date) return "";
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function getScreenFilterLabel(show) {
+  const name = String(show.auditorium_name || "").trim();
+  if (/\bimax\b/i.test(name)) return "IMAX";
+  if (/\bdolby\s+atmos\b/i.test(name)) return "Dolby Atmos";
+  const preset = SCREEN_PRESETS.find((item) => item.id === show.screen_type && item.id !== "custom");
+  if (preset) return preset.label;
+  const namedPreset = SCREEN_PRESETS.find((item) => item.id !== "custom" && item.label.toLocaleLowerCase() === name.toLocaleLowerCase());
+  return namedPreset?.label || "Custom screen";
+}
 
 export default function MovieDetails({ movieId }) {
   const [movie, setMovie] = useState(null);
@@ -14,10 +39,17 @@ export default function MovieDetails({ movieId }) {
   const [error, setError] = useState("");
   const [showtimesError, setShowtimesError] = useState("");
   const [posterFailed, setPosterFailed] = useState(false);
+  const [selectedDate, setSelectedDate] = useState("");
+  const [cinemaSearch, setCinemaSearch] = useState("");
+  const [selectedScreenTypes, setSelectedScreenTypes] = useState([]);
+  const [showScreenFilters, setShowScreenFilters] = useState(true);
 
   useEffect(() => {
     setError("");
     setShowtimesError("");
+    setSelectedDate("");
+    setCinemaSearch("");
+    setSelectedScreenTypes([]);
 
     Promise.all([
       fetch("/api/movies/" + movieId).then((r) =>
@@ -34,13 +66,43 @@ export default function MovieDetails({ movieId }) {
     ])
       .then(([movieData, showResult, reviewData]) => {
         setMovie(movieData.movie);
-        setShows(showResult.data?.showtimes || []);
+        const nextShows = showResult.data?.showtimes || [];
+        setShows(nextShows);
+        setSelectedDate(getShowDateKey(nextShows[0]?.start_at));
         setShowtimesError(showResult.error?.message || "");
         setReviews(reviewData);
         setPosterFailed(false);
       })
       .catch((err) => setError(err.message || "Could not load this movie."));
   }, [movieId]);
+
+  const availableDates = [...new Set(shows.map((show) => getShowDateKey(show.start_at)).filter(Boolean))];
+  const activeDate = availableDates.includes(selectedDate) ? selectedDate : availableDates[0] || "";
+  const screenOptions = [...new Set(shows.map(getScreenFilterLabel))].sort((a, b) => {
+    const aOrder = SCREEN_FILTER_ORDER.indexOf(a);
+    const bOrder = SCREEN_FILTER_ORDER.indexOf(b);
+    return (aOrder < 0 ? SCREEN_FILTER_ORDER.length : aOrder) - (bOrder < 0 ? SCREEN_FILTER_ORDER.length : bOrder) || a.localeCompare(b);
+  });
+  const filteredShows = shows.filter((show) => {
+    const matchesDate = getShowDateKey(show.start_at) === activeDate;
+    const query = cinemaSearch.trim().toLocaleLowerCase();
+    const matchesCinema = !query || [show.cinema_name, show.city, show.auditorium_name].some((value) => String(value || "").toLocaleLowerCase().includes(query));
+    const matchesScreen = !selectedScreenTypes.length || selectedScreenTypes.includes(getScreenFilterLabel(show));
+    return matchesDate && matchesCinema && matchesScreen;
+  });
+  const activeDateObject = activeDate ? new Date(`${activeDate}T12:00:00`) : null;
+  const todayKey = getShowDateKey(new Date());
+  const hasFilters = Boolean(cinemaSearch.trim() || selectedScreenTypes.length || (activeDate && activeDate !== availableDates[0]));
+
+  function resetShowtimeFilters() {
+    setSelectedDate(availableDates[0] || "");
+    setCinemaSearch("");
+    setSelectedScreenTypes([]);
+  }
+
+  function toggleScreenFilter(label) {
+    setSelectedScreenTypes((current) => current.includes(label) ? current.filter((value) => value !== label) : [...current, label]);
+  }
 
   if (error) return <div className="page-wrap"><div className="notice notice-error">{error}</div><Link className="text-link" href="/movies">Back to movies</Link></div>;
   if (!movie) return <div className="page-wrap"><p className="muted">Loading movie...</p></div>;
@@ -58,12 +120,43 @@ export default function MovieDetails({ movieId }) {
           {movie.trailer_url && <a className="text-link" href={movie.trailer_url} target="_blank" rel="noreferrer">Watch trailer ↗</a>}
           <section className="showtimes-block">
             <div className="section-heading compact"><div><p className="eyebrow">PLAN YOUR VISIT</p><h2>Choose a showtime</h2></div></div>
-            {showtimesError ? <div className="notice notice-error">{showtimesError}</div> : shows.length ? <div className="showtime-list">{shows.map((show) => (
-              <article className="showtime-card" key={show.id}>
-                <div className="showtime-location"><CinemaPhoto url={show.cinema_photo_url} alt="" className="showtime-cinema-photo" /><div className="showtime-location-copy"><strong>{show.cinema_name}</strong><span>{show.city} · {show.auditorium_name}</span><span>{formatDateTime(show.start_at)}</span></div></div>
-                <div className="showtime-action"><span>From {formatMoney(show.min_price)}</span><Link className="button button-small" href={`/book/${show.id}`}>Select seats</Link></div>
-              </article>
-            ))}</div> : <div className="empty-state compact-empty"><strong>No showtimes are available.</strong><span>Check back after the cinema publishes a schedule.</span></div>}
+            {showtimesError ? <div className="notice notice-error">{showtimesError}</div> : shows.length ? <>
+              <div className="showtime-filters">
+                <div className="showtime-date-heading">
+                  <span>{activeDateObject ? activeDateObject.toLocaleDateString([], { month: "short" }).toLocaleUpperCase() : "DATES"}</span>
+                  {hasFilters && <button type="button" className="showtime-reset" onClick={resetShowtimeFilters}>Reset all</button>}
+                </div>
+                <div className="showtime-date-strip" role="group" aria-label="Choose a showtime date">
+                  {availableDates.map((dateKey) => {
+                    const date = new Date(`${dateKey}T12:00:00`);
+                    const isToday = dateKey === todayKey;
+                    const label = isToday ? "Today" : date.toLocaleDateString([], { weekday: "short" });
+                    return <button type="button" key={dateKey} className={`showtime-date-chip${activeDate === dateKey ? " active" : ""}`} aria-pressed={activeDate === dateKey} aria-label={`${label}, ${date.toLocaleDateString([], { month: "long", day: "numeric", year: "numeric" })}`} onClick={() => setSelectedDate(dateKey)}>
+                      <span>{label}</span><strong>{date.getDate()}</strong>
+                    </button>;
+                  })}
+                </div>
+                <div className="showtime-search-row">
+                  <label className="showtime-search" htmlFor="cinema-showtime-search">
+                    <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></svg>
+                    <input id="cinema-showtime-search" type="search" value={cinemaSearch} onChange={(event) => setCinemaSearch(event.target.value)} placeholder="Search cinema" />
+                  </label>
+                  <button type="button" className="showtime-filter-toggle" aria-label={showScreenFilters ? "Hide screen filters" : "Show screen filters"} aria-expanded={showScreenFilters} onClick={() => setShowScreenFilters((value) => !value)}>
+                    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10m-7 6h4"/></svg>
+                  </button>
+                </div>
+                {showScreenFilters && <div className="showtime-screen-filters" role="group" aria-label="Filter by screen type">
+                  {screenOptions.map((label) => <button type="button" key={label} className={`showtime-screen-chip${selectedScreenTypes.includes(label) ? " active" : ""}`} aria-pressed={selectedScreenTypes.includes(label)} onClick={() => toggleScreenFilter(label)}>{label}</button>)}
+                </div>}
+                <p className="showtime-result-count" aria-live="polite">{filteredShows.length} {filteredShows.length === 1 ? "showtime" : "showtimes"}{activeDateObject ? ` on ${activeDateObject.toLocaleDateString([], { month: "short", day: "numeric" })}` : ""}</p>
+              </div>
+              {filteredShows.length ? <div className="showtime-list">{filteredShows.map((show) => (
+                <article className="showtime-card" key={show.id}>
+                  <div className="showtime-location"><CinemaPhoto url={show.cinema_photo_url} alt="" className="showtime-cinema-photo" /><div className="showtime-location-copy"><strong>{show.cinema_name}</strong><span>{show.city} · {show.auditorium_name}</span><span>{formatDateTime(show.start_at)}</span></div></div>
+                  <div className="showtime-action"><span>From {formatMoney(show.min_price)}</span><Link className="button button-small" href={`/book/${show.id}`}>Select seats</Link></div>
+                </article>
+              ))}</div> : <div className="empty-state compact-empty"><strong>No showtimes match these filters.</strong><span>Choose another date or clear your cinema and screen filters.</span>{hasFilters && <button type="button" className="button button-quiet button-small" onClick={resetShowtimeFilters}>Reset filters</button>}</div>}
+            </> : <div className="empty-state compact-empty"><strong>No showtimes are available.</strong><span>Check back after the cinema publishes a schedule.</span></div>}
           </section>
         </div>
       </div>
