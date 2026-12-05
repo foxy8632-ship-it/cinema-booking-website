@@ -52,9 +52,11 @@ function validateLayout(value){
  const rawScreen=value.screen&&typeof value.screen==="object"?value.screen:{};
  const screen={width:Number(rawScreen.width??100),distance:Number(rawScreen.distance??34),alignment:String(rawScreen.alignment||"center")};
  if(!Number.isSafeInteger(screen.width)||screen.width<25||screen.width>200||!Number.isSafeInteger(screen.distance)||screen.distance<0||screen.distance>500||!["left","center","right"].includes(screen.alignment))return {error:"Screen width must be 25 to 200%, screen spacing 0 to 500 pixels, and alignment left, center, or right."};
+ const presetName=String(value.presetName||"").trim();
+ if(!presetName||presetName.length>80)return {error:"Enter a seat layout preset name from 1 to 80 characters."};
  const gridWidth=Math.max(maxColumn,...aisles.map(aisle=>aisle.afterPosition),1)+aisles.reduce((sum,aisle)=>sum+aisle.width,0)+Math.max(0,...rows.map(row=>row.leftMargin+row.rightMargin));
  if(gridWidth>200)return {error:"The combined seat grid, margins, and aisles cannot exceed 200 seat spaces."};
- return {layout:{columnCount:maxColumn,categories,rows,aisles,screen}};
+ return {layout:{columnCount:maxColumn,presetName,categories,rows,aisles,screen}};
 }
 
 export async function GET(request){
@@ -90,6 +92,8 @@ export async function PUT(request){
  const body=await request.json().catch(()=>({}));
  const auditoriumId=Number(body.auditoriumId);
  if(!Number.isSafeInteger(auditoriumId)||auditoriumId<1)return jsonError("Choose a screen.");
+ const screenName=String(body.screenName||"").trim();
+ if(!screenName||screenName.length>100)return jsonError("Enter a screen name from 1 to 100 characters.");
  const result=validateLayout(body.layout);
  if(result.error)return jsonError(result.error);
  const layout=normalizeSeatLayout(result.layout);
@@ -97,13 +101,16 @@ export async function PUT(request){
  const connection=await pool.getConnection();
  try{
   await connection.beginTransaction();
-  const [screens]=await connection.execute("SELECT id FROM auditoriums WHERE id=? FOR UPDATE",[auditoriumId]);
+  const [screens]=await connection.execute("SELECT id,cinema_id,name FROM auditoriums WHERE id=? FOR UPDATE",[auditoriumId]);
   if(!screens[0]){await connection.rollback();return jsonError("Screen not found.",404)}
+  const [duplicates]=await connection.execute("SELECT id FROM auditoriums WHERE cinema_id=? AND LOWER(name)=LOWER(?) AND id<>? LIMIT 1",[screens[0].cinema_id,screenName,auditoriumId]);
+  if(duplicates.length){await connection.rollback();return jsonError("That screen name is already used in this cinema.",409)}
+  if(screens[0].name!==screenName)await connection.execute("UPDATE auditoriums SET name=? WHERE id=?",[screenName,auditoriumId]);
   await connection.execute(`INSERT INTO auditorium_seat_layouts(auditorium_id,layout_json,updated_by_user_id) VALUES(?,?,?)
    ON DUPLICATE KEY UPDATE layout_json=VALUES(layout_json),updated_by_user_id=VALUES(updated_by_user_id)`,[auditoriumId,JSON.stringify(layout),user.id]);
-  await writeAudit(connection,user.id,"seat_layout.updated","auditorium",auditoriumId,{rows:layout.rows.length,seats:layout.rows.reduce((sum,row)=>sum+row.seats.length,0),categories:layout.categories.length});
+  await writeAudit(connection,user.id,"seat_layout.updated","auditorium",auditoriumId,{screenName,presetName:layout.presetName,rows:layout.rows.length,seats:layout.rows.reduce((sum,row)=>sum+row.seats.length,0),categories:layout.categories.length});
   await connection.commit();
-  return NextResponse.json({ok:true,layout});
+  return NextResponse.json({ok:true,layout,screenName});
  }catch{await connection.rollback();return jsonError("Could not save the seat layout.",500)}
  finally{connection.release()}
 }
