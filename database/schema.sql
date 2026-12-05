@@ -160,6 +160,14 @@ CREATE TABLE IF NOT EXISTS showtime_seats (
     REFERENCES bookings(id) ON DELETE SET NULL
 );
 
+CREATE TABLE IF NOT EXISTS showtime_seat_layouts (
+  showtime_id BIGINT UNSIGNED NOT NULL PRIMARY KEY,
+  layout_json LONGTEXT NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_showtime_seat_layout_showtime FOREIGN KEY (showtime_id)
+    REFERENCES showtimes(id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS booking_seats (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   booking_id BIGINT UNSIGNED NOT NULL,
@@ -246,5 +254,4 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   KEY idx_audit_created (created_at),
   CONSTRAINT fk_audit_actor FOREIGN KEY (actor_user_id) REFERENCES users(id) ON DELETE SET NULL
 );
-
 
