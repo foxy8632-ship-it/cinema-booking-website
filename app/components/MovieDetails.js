@@ -8,7 +8,7 @@ import CinemaPhoto from "@/app/components/CinemaPhoto";
 import { readApiResponse } from "@/lib/api-response";
 import { SCREEN_PRESETS } from "@/lib/screen-presets";
 
-const SCREEN_FILTER_ORDER = ["IMAX", "4DX", "LED", "Dolby Atmos", "GLS", "Screen X", "VIP Cinema", "Custom screen"];
+const SCREEN_FILTER_ORDER = ["IMAX", "4DX", "LED", "Dolby Atmos", "GLS", "Screen X", "VIP Cinema", "Normal screen"];
 
 function parseShowtimeDate(value) {
   if (!value) return null;
@@ -29,7 +29,7 @@ function getScreenFilterLabel(show) {
   const preset = SCREEN_PRESETS.find((item) => item.id === show.screen_type && item.id !== "custom");
   if (preset) return preset.label;
   const namedPreset = SCREEN_PRESETS.find((item) => item.id !== "custom" && item.label.toLocaleLowerCase() === name.toLocaleLowerCase());
-  return namedPreset?.label || "Custom screen";
+  return namedPreset?.label || "Normal screen";
 }
 
 export default function MovieDetails({ movieId }) {
