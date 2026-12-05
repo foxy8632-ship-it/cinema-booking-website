@@ -374,9 +374,8 @@ export default function AdminSeatLayoutsManager() {
   }
 
   function toggleBulkRow(rowId, checked) {
-    const row = layout.rows.find((item) => item.id === rowId);
-    if (!row) return;
-    const keys = row.seats.map((seat) => seatKey(row.id, seat.number));
+    const keys = visibleSeats.filter((item) => item.row.id === rowId).map((item) => item.key);
+    if (!keys.length) return;
     setSelectedSeatKeys((current) => {
       const next = new Set(current);
       for (const key of keys) { if (checked) next.add(key); else next.delete(key); }
