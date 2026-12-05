@@ -21,7 +21,7 @@ A Next.js App Router and MySQL cinema booking MVP based on the supplied CRUD, au
 1. Install Node.js 20.9 or newer and MySQL 8 or compatible MariaDB.
 2. Copy `env.example` to `.env.local`. Set the MySQL connection, a long random `JWT_SECRET`, and the initial Admin email/password (at least 12 characters). Keep `.env.local` private.
 3. Install packages with `npm install`.
-4. Create the database tables with `npm run db:init`, or import `database/schema.sql` in MySQL. For an existing database, apply each missing migration by filename: `001_refund_decisions.sql` (only if not previously applied), `002_movie_poster_crop.sql`, `003_cinema_photos.sql`, `004_thb_seat_categories.sql`, `005_movie_display_order.sql`, `006_cinema_display_order.sql`, `007_screen_presets_and_seat_categories.sql`, `008_screen_type_catalog.sql`, and `006_payments_promos.sql`. The two `006_` files contain separate upgrades. Run each migration once; fresh installs from `schema.sql` already include these changes. Migration 004 renames seat categories and rescales demo MMK-style values by 100; it is not an exchange-rate conversion and must not be run on real-money data.
+4. Create the database tables with `npm run db:init`, or import `database/schema.sql` in MySQL. For an existing database, apply each missing migration by filename: `001_refund_decisions.sql` (only if not previously applied), `002_movie_poster_crop.sql`, `003_cinema_photos.sql`, `004_thb_seat_categories.sql`, `005_movie_display_order.sql`, `006_cinema_display_order.sql`, `007_screen_presets_and_seat_categories.sql`, `008_screen_type_catalog.sql`, `009_auditorium_seat_layouts.sql`, and `006_payments_promos.sql`. The two `006_` files contain separate upgrades. Run each migration once; fresh installs from `schema.sql` already include these changes. Migration 004 renames seat categories and rescales demo MMK-style values by 100; it is not an exchange-rate conversion and must not be run on real-money data.
 5. Create the demo Admin and sample cinema, movies, showtime and seats with `npm run db:seed`.
 6. Start the site with `npm run dev`, then open `http://localhost:3000`.
 
@@ -96,4 +96,10 @@ The cinema plan PDF is used as a route and layout reference. The three ZIP proje
 ## Configuration
 
 `NEXT_PUBLIC_CURRENCY` is set to `THB` by default. `BOOKING_CANCELLATION_HOURS` controls the customer cancellation cutoff for paid bookings. `PROMPTPAY_ID` (mobile 10 digits, national/tax ID 13 or e-wallet 15), `PAYMENT_VERIFY_MINUTES` (default 30) and `DEMO_PAYMENT_ENABLED` (default true) control payments.
+
+
+
+### Seat layouts
+
+Open **Admin → Seat layouts**, choose a cinema screen, then edit its rows and seat positions or load the matching 4DX, GLS, Screen X, LED, Dolby Atmos, VIP Cinema, or Normal screen preset. Add aisle gaps, change seat numbers, assign seats to named/color-coded categories, and set each category's THB price. Saved templates are copied into newly scheduled showtimes; existing showtimes, bookings, and ticket prices keep their saved seat maps.
 
