@@ -24,9 +24,12 @@ function getShowDateKey(value) {
 
 function getScreenFilterLabel(show) {
   const name = String(show.auditorium_name || "").trim();
+  const catalogName = String(show.screen_type_name || "").trim();
+  const preset = SCREEN_PRESETS.find((item) => item.id === show.screen_type && item.id !== "custom");
+  if (catalogName && catalogName !== (preset?.label || "Normal screen")) return catalogName;
   if (/\bimax\b/i.test(name)) return "IMAX";
   if (/\bdolby\s+atmos\b/i.test(name)) return "Dolby Atmos";
-  const preset = SCREEN_PRESETS.find((item) => item.id === show.screen_type && item.id !== "custom");
+  if (catalogName) return catalogName;
   if (preset) return preset.label;
   const namedPreset = SCREEN_PRESETS.find((item) => item.id !== "custom" && item.label.toLocaleLowerCase() === name.toLocaleLowerCase());
   return namedPreset?.label || "Normal screen";
@@ -152,7 +155,7 @@ export default function MovieDetails({ movieId }) {
               </div>
               {filteredShows.length ? <div className="showtime-list">{filteredShows.map((show) => (
                 <article className="showtime-card" key={show.id}>
-                  <div className="showtime-location"><CinemaPhoto url={show.cinema_photo_url} alt="" className="showtime-cinema-photo" /><div className="showtime-location-copy"><strong>{show.cinema_name}</strong><span>{show.city} · {show.auditorium_name}</span><span>{formatDateTime(show.start_at)}</span></div></div>
+                  <div className="showtime-location"><CinemaPhoto url={show.cinema_photo_url} alt="" className="showtime-cinema-photo" /><div className="showtime-location-copy"><strong>{show.cinema_name}</strong><span>{show.city} · {show.auditorium_name} · {getScreenFilterLabel(show)}</span><span>{formatDateTime(show.start_at)}</span></div></div>
                   <div className="showtime-action"><span>From {formatMoney(show.min_price)}</span><Link className="button button-small" href={`/book/${show.id}`}>Select seats</Link></div>
                 </article>
               ))}</div> : <div className="empty-state compact-empty"><strong>No showtimes match these filters.</strong><span>Choose another date or clear your cinema and screen filters.</span>{hasFilters && <button type="button" className="button button-quiet button-small" onClick={resetShowtimeFilters}>Reset filters</button>}</div>}
