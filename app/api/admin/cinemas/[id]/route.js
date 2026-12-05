@@ -55,7 +55,7 @@ export async function PATCH(request, context) {
         if ((screenStatus === "active" || screenId === null) && !screenName) {
           throw Object.assign(new Error("Every active screen needs a name."), { status: 400 });
         }
-        return { id: screenId, name: screenName, screenType, status: screenStatus };
+        return { id: screenId, name: screenName, screenType, status: screenStatus, remove: screen?.remove === true };
       });
       const submittedIds = submitted.filter((screen) => screen.id !== null).map((screen) => String(screen.id));
       if (new Set(submittedIds).size !== submittedIds.length || submitted.some((screen) => screen.id !== null && !existingById.has(String(screen.id)))) {
@@ -74,11 +74,12 @@ export async function PATCH(request, context) {
       const screenPlan = existingScreens.map((screen) => {
         const requested = submittedById.get(String(screen.id));
         const desiredStatus = requested?.status || "inactive";
+        const removeRequested = requested?.remove === true || !requested || (screen.status === "active" && desiredStatus === "inactive");
         const usage = usageById.get(String(screen.id)) || { total: 0, upcoming: 0 };
-        if (desiredStatus === "inactive" && usage.upcoming > 0) {
+        if (desiredStatus === "inactive" && removeRequested && usage.upcoming > 0) {
           throw Object.assign(new Error(`Cancel upcoming showtimes on “${screen.name}” before removing it.`), { status: 409 });
         }
-        if (desiredStatus === "inactive" && usage.total === 0) return { ...screen, action: "delete" };
+        if (desiredStatus === "inactive" && removeRequested && usage.total === 0) return { ...screen, action: "delete" };
         if (desiredStatus === "inactive") return { ...screen, status: "inactive", action: "keep" };
         return { ...screen, name: requested.name, screen_type: requested.screenType, status: "active", action: "keep" };
       });
@@ -121,3 +122,4 @@ export async function PATCH(request, context) {
     return jsonError(err.code === "ER_DUP_ENTRY" ? "A screen with this name already exists at the cinema." : "Could not update cinema.", err.code === "ER_DUP_ENTRY" ? 409 : 500);
   } finally { connection.release(); }
 }
+
