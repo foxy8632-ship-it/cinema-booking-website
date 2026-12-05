@@ -65,8 +65,12 @@ export default function AdminShowtimesManager() {
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
 
-  function defaultSeatPrices(screenType, screenName) {
-    return Object.fromEntries(getScreenPreset(screenType, screenName).categories.map((category) => [category.name, String(category.price)]));
+  function categoriesForScreen(screenType, screenName, screenCategories) {
+    return screenCategories?.length ? screenCategories : getScreenPreset(screenType, screenName).categories;
+  }
+
+  function defaultSeatPrices(screenType, screenName, screenCategories) {
+    return Object.fromEntries(categoriesForScreen(screenType, screenName, screenCategories).map((category) => [category.name, String(category.price)]));
   }
 
   async function load() {
@@ -112,7 +116,7 @@ export default function AdminShowtimesManager() {
     if (!selected && cinema.auditoriums[0]) {
       setSelectedAuditoriumIdsByCinema((current) => current[id]?.length ? current : ({ ...current, [id]: [String(cinema.auditoriums[0].auditorium_id)] }));
       const firstScreenId = String(cinema.auditoriums[0].auditorium_id);
-      setPricesByAuditorium((current) => current[firstScreenId] ? current : ({ ...current, [firstScreenId]: defaultSeatPrices(cinema.auditoriums[0].screen_type, cinema.auditoriums[0].auditorium_name) }));
+      setPricesByAuditorium((current) => current[firstScreenId] ? current : ({ ...current, [firstScreenId]: defaultSeatPrices(cinema.auditoriums[0].screen_type, cinema.auditoriums[0].auditorium_name, cinema.auditoriums[0].categories) }));
       setSelectedTimesByAuditorium((current) => current[firstScreenId] ? current : ({ ...current, [firstScreenId]: suggestedTimesByAuditorium[firstScreenId] || SUGGESTED_TIME_SETS[0] }));
     }
   }
@@ -123,14 +127,14 @@ export default function AdminShowtimesManager() {
       const selected = current[cinemaId] || [];
       return { ...current, [cinemaId]: selected.includes(id) ? selected.filter((value) => value !== id) : [...selected, id] };
     });
-    setPricesByAuditorium((current) => current[id] ? current : ({ ...current, [id]: defaultSeatPrices(auditorium.screen_type, auditorium.auditorium_name) }));
+    setPricesByAuditorium((current) => current[id] ? current : ({ ...current, [id]: defaultSeatPrices(auditorium.screen_type, auditorium.auditorium_name, auditorium.categories) }));
     setSelectedTimesByAuditorium((current) => current[id] ? current : ({ ...current, [id]: suggestedTimesByAuditorium[id] || SUGGESTED_TIME_SETS[0] }));
   }
 
   function updateScreenPrice(auditoriumId, priceType, value) {
     const id = String(auditoriumId);
     const screen = auditoriumsById.get(id);
-    const fallback = defaultSeatPrices(screen?.screen_type, screen?.auditorium_name);
+    const fallback = defaultSeatPrices(screen?.screen_type, screen?.auditorium_name, screen?.categories);
     setPricesByAuditorium((current) => ({ ...current, [id]: { ...(current[id] || fallback), [priceType]: value } }));
   }
 
@@ -220,15 +224,15 @@ export default function AdminShowtimesManager() {
     const selectedScreens = selectedCinemaIds.flatMap((cinemaId) => selectedAuditoriumIdsByCinema[cinemaId] || []);
     const hasInvalidPrice = selectedScreens.some((auditoriumId) => {
       const auditorium = auditoriumsById.get(String(auditoriumId));
-      const preset = getScreenPreset(auditorium?.screen_type, auditorium?.auditorium_name);
-      const prices = pricesByAuditorium[auditoriumId] || defaultSeatPrices(preset.id, auditorium?.auditorium_name);
-      return preset.categories.some((category) => !Number.isSafeInteger(Number(prices[category.name])) || Number(prices[category.name]) <= 0 || Number(prices[category.name]) > 100000000);
+      const categories = categoriesForScreen(auditorium?.screen_type, auditorium?.auditorium_name, auditorium?.categories);
+      const prices = pricesByAuditorium[auditoriumId] || defaultSeatPrices(auditorium?.screen_type, auditorium?.auditorium_name, auditorium?.categories);
+      return categories.some((category) => !Number.isSafeInteger(Number(prices[category.name])) || Number(prices[category.name]) <= 0 || Number(prices[category.name]) > 100000000);
     });
     if (hasInvalidPrice) { setError("Enter a valid positive whole-number seat price for every selected screen."); return; }
     const schedules = selectedCinemaIds.flatMap((cinemaId) => (selectedAuditoriumIdsByCinema[cinemaId] || []).map((auditoriumId) => ({
       cinemaId: Number(cinemaId),
       auditoriumId: Number(auditoriumId),
-      prices: pricesByAuditorium[auditoriumId] || defaultSeatPrices(auditoriumsById.get(String(auditoriumId))?.screen_type, auditoriumsById.get(String(auditoriumId))?.auditorium_name),
+      prices: pricesByAuditorium[auditoriumId] || defaultSeatPrices(auditoriumsById.get(String(auditoriumId))?.screen_type, auditoriumsById.get(String(auditoriumId))?.auditorium_name, auditoriumsById.get(String(auditoriumId))?.categories),
       startAts: selectedDates.flatMap((date) => selectedTimesByAuditorium[auditoriumId].map((time) => `${date}T${time}`)),
     })));
     setSaving(true);
@@ -297,7 +301,7 @@ export default function AdminShowtimesManager() {
                         const auditoriumId = String(auditorium.auditorium_id);
                         const screenSelected = (selectedAuditoriumIdsByCinema[id] || []).includes(auditoriumId);
                         const preset = getScreenPreset(auditorium.screen_type, auditorium.auditorium_name);
-                        const prices = pricesByAuditorium[auditoriumId] || defaultSeatPrices(preset.id, auditorium.auditorium_name);
+                        const prices = pricesByAuditorium[auditoriumId] || defaultSeatPrices(auditorium.screen_type, auditorium.auditorium_name, auditorium.categories);
                         const suggestedTimes = suggestedTimesByAuditorium[auditoriumId] || SUGGESTED_TIME_SETS[0];
                         const customTimes = customTimesByAuditorium[auditoriumId] || [];
                         const selectedTimes = selectedTimesByAuditorium[auditoriumId] || [];
@@ -311,7 +315,7 @@ export default function AdminShowtimesManager() {
                               <strong>{auditorium.auditorium_name} seat prices (THB)</strong>
                               <p className="screen-layout-note">Default seat layout: {preset.rows} rows × {preset.seatsPerRow} seats</p>
                               <div className="screen-price-grid">
-                                {preset.categories.map((category) => <label key={category.name}>{category.name}<input required type="number" min="1" step="1" value={prices[category.name] ?? category.price} onChange={(event) => updateScreenPrice(auditoriumId, category.name, event.target.value)} /></label>)}
+                                {categoriesForScreen(auditorium.screen_type, auditorium.auditorium_name, auditorium.categories).map((category) => <label key={category.name}>{category.name}<input required type="number" min="1" step="1" value={prices[category.name] ?? category.price} onChange={(event) => updateScreenPrice(auditoriumId, category.name, event.target.value)} /></label>)}
                               </div>
                             </div>
                             <div className="screen-time-selection">
@@ -368,4 +372,5 @@ export default function AdminShowtimesManager() {
     </section>
   </>;
 }
+
 

@@ -22,6 +22,7 @@ export default function BookingSelector({ showtimeId }) {
 
   const total = useMemo(() => seats.filter((seat) => selected.includes(seat.id)).reduce((sum, seat) => sum + Number(seat.price), 0), [seats, selected]);
   const rows = useMemo(() => [...new Set(seats.map((seat) => seat.row_label))], [seats]);
+  const columnCount = useMemo(() => Math.max(1, ...seats.map((seat) => Number(seat.layout_column || seat.seat_number))), [seats]);
 
   function toggleSeat(seat) {
     if (seat.display_status !== "available") return;
@@ -47,10 +48,10 @@ export default function BookingSelector({ showtimeId }) {
         <section className="seat-map-panel">
           <div className="screen-label"><span>SCREEN</span></div>
           <div className="seat-map">
-            {rows.map((row) => <div className="seat-row" key={row}><span className="row-label">{row}</span>{seats.filter((seat) => seat.row_label === row).map((seat) => {
+            {rows.map((row) => <div className="seat-row" key={row} style={{ "--seat-columns": columnCount }}><span className="row-label" style={{ gridColumn: 1 }}>{row}</span>{seats.filter((seat) => seat.row_label === row).map((seat) => {
               const isSelected = selected.includes(seat.id);
               const cls = seat.display_status === "booked" ? "seat booked" : seat.display_status === "held" ? "seat held" : isSelected ? "seat selected" : "seat";
-              return <button key={seat.id} className={cls} title={`${row}${seat.seat_number} · ${seat.category} · ${formatMoney(seat.price)}`} aria-label={`${row}${seat.seat_number} ${seat.display_status}`} onClick={() => toggleSeat(seat)} disabled={seat.display_status !== "available"}>{seat.seat_number}</button>;
+              return <button key={seat.id} style={{ gridColumn: Number(seat.layout_column || seat.seat_number) + 1, "--seat-color": seat.category_color || "#58616f" }} className={cls} title={`${row}${seat.seat_number} · ${seat.category} · ${formatMoney(seat.price)}`} aria-label={`${row}${seat.seat_number} ${seat.display_status}`} onClick={() => toggleSeat(seat)} disabled={seat.display_status !== "available"}>{seat.seat_number}</button>;
             })}</div>)}
           </div>
           <div className="seat-legend"><span><i className="legend-dot available" />Available</span><span><i className="legend-dot selected" />Selected</span><span><i className="legend-dot unavailable" />Unavailable</span></div>
@@ -60,3 +61,6 @@ export default function BookingSelector({ showtimeId }) {
     </div>
   );
 }
+
+
+

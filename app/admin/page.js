@@ -30,7 +30,7 @@ export default function AdminDashboard() {
     </div>}
     <section className="admin-shortcuts"><h2>Manage your website</h2><div className="shortcut-grid">
       <Link href="/admin/movies"><strong>Movies</strong><span>Publish films, posters and details</span></Link>
-      <Link href="/admin/cinemas"><strong>Cinemas</strong><span>Set up locations and screens</span></Link>
+      <Link href="/admin/cinemas"><strong>Cinemas</strong><span>Set up locations and screens</span></Link><Link href="/admin/seats"><strong>Seat layouts</strong><span>Arrange screen seats and class pricing</span></Link>
       <Link href="/admin/showtimes"><strong>Showtimes</strong><span>Schedule screenings and seat prices</span></Link>
       <Link href="/admin/bookings"><strong>Bookings and payments</strong><span>Verify PromptPay, refunds, CSV export</span></Link>
       <Link href="/admin/promos"><strong>Promo codes</strong><span>Discounts for customers and counter sales</span></Link>
@@ -38,3 +38,4 @@ export default function AdminDashboard() {
     </div></section>
   </div>;
 }
+

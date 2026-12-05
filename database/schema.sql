@@ -84,6 +84,15 @@ INSERT IGNORE INTO screen_types (id, name) VALUES
   ('vip-cinema', 'VIP Cinema'),
   ('custom', 'Normal screen');
 
+CREATE TABLE IF NOT EXISTS auditorium_seat_layouts (
+  auditorium_id BIGINT UNSIGNED NOT NULL PRIMARY KEY,
+  layout_json LONGTEXT NOT NULL,
+  updated_by_user_id BIGINT UNSIGNED NULL,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_seat_layout_auditorium FOREIGN KEY (auditorium_id) REFERENCES auditoriums(id) ON DELETE CASCADE,
+  CONSTRAINT fk_seat_layout_user FOREIGN KEY (updated_by_user_id) REFERENCES users(id) ON DELETE SET NULL
+);
+
 CREATE TABLE IF NOT EXISTS showtimes (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   movie_id BIGINT UNSIGNED NOT NULL,
@@ -133,8 +142,11 @@ CREATE TABLE IF NOT EXISTS showtime_seats (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   showtime_id BIGINT UNSIGNED NOT NULL,
   row_label VARCHAR(4) NOT NULL,
+  layout_row SMALLINT UNSIGNED NOT NULL DEFAULT 0,
   seat_number SMALLINT UNSIGNED NOT NULL,
+  layout_column SMALLINT UNSIGNED NOT NULL DEFAULT 0,
   category VARCHAR(40) NOT NULL DEFAULT 'Normal',
+  category_color CHAR(7) NOT NULL DEFAULT '#58616f',
   price DECIMAL(10,2) NOT NULL,
   status ENUM('available', 'held', 'booked') NOT NULL DEFAULT 'available',
   hold_booking_id BIGINT UNSIGNED NULL,
@@ -234,4 +246,5 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   KEY idx_audit_created (created_at),
   CONSTRAINT fk_audit_actor FOREIGN KEY (actor_user_id) REFERENCES users(id) ON DELETE SET NULL
 );
+
 
