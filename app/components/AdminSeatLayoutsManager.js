@@ -2,10 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatMoney } from "@/lib/format";
-import { createDefaultSeatLayout, getSeatMapGeometry, normalizeSeatLayout } from "@/lib/seat-layouts";
+import { getSeatMapGeometry, normalizeSeatLayout } from "@/lib/seat-layouts";
 import { readApiResponse } from "@/lib/api-response";
 
-const PRESETS = [["4dx", "4DX"], ["gls", "GLS"], ["screen-x", "Screen X"], ["led", "LED"], ["dolby-atmos", "Dolby Atmos"], ["vip-cinema", "VIP Cinema"], ["imax", "IMAX"], ["custom", "Normal screen"]];
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const maxPosition = (row) => Math.max(0, ...(row?.seats || []).map((seat) => Number(seat.position) || 0));
 
@@ -27,20 +26,21 @@ export default function AdminSeatLayoutsManager() {
   const [layout, setLayout] = useState(null);
   const layoutRef = useRef(null);
   const [initialLayout, setInitialLayout] = useState(null);
+  const [screenName, setScreenName] = useState("");
+  const [initialScreenName, setInitialScreenName] = useState("");
   const [hasSavedLayout, setHasSavedLayout] = useState(false);
   const [past, setPast] = useState([]);
   const [future, setFuture] = useState([]);
   const [tab, setTab] = useState("rows");
-  const [presetId, setPresetId] = useState("");
   const [aisleDraft, setAisleDraft] = useState({ afterPosition: 6, width: 1 });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
-  const dirty = Boolean(layout && initialLayout && JSON.stringify(layout) !== JSON.stringify(initialLayout));
   const screens = useMemo(() => cinemas.flatMap((cinema) => (cinema.auditoriums || []).map((screen) => ({ ...screen, cinema_name: cinema.name, city: cinema.city }))), [cinemas]);
   const selectedScreen = screens.find((screen) => String(screen.id) === selectedId);
+  const dirty = Boolean(layout && initialLayout && (JSON.stringify(layout) !== JSON.stringify(initialLayout) || screenName !== initialScreenName || !hasSavedLayout || !selectedScreen?.layout?.presetName));
   const categoryMap = useMemo(() => new Map((layout?.categories || []).map((category) => [category.id, category])), [layout]);
   const geometry = useMemo(() => getSeatMapGeometry(layout), [layout]);
   const geometryByRow = useMemo(() => new Map(geometry.rows.map((row) => [row.label, row])), [geometry]);
@@ -64,12 +64,14 @@ export default function AdminSeatLayoutsManager() {
         const first = items.flatMap((cinema) => cinema.auditoriums || [])[0];
         if (first) {
           const next = normalizeSeatLayout(first.layout);
+          if (!first.layout?.presetName) next.presetName = `${first.name} layout`;
           layoutRef.current = next;
           setSelectedId(String(first.id));
           setLayout(next);
           setInitialLayout(clone(next));
+          setScreenName(first.name);
+          setInitialScreenName(first.name);
           setHasSavedLayout(first.has_saved_layout);
-          setPresetId(first.screen_type || "custom");
         }
       })
       .catch((cause) => { if (active) setError(cause.message); })
@@ -90,14 +92,17 @@ export default function AdminSeatLayoutsManager() {
 
   function selectScreen(id) {
     if (String(id) === selectedId) return;
-    if (dirty && !window.confirm("Discard your unsaved seat layout changes?")) return;
+    if (dirty && !window.confirm("Discard your unsaved screen name and seat layout changes?")) return;
     const screen = screens.find((item) => String(item.id) === String(id));
     if (!screen) return;
-    installLayout(screen.layout);
+    const next = normalizeSeatLayout(screen.layout);
+    if (!screen.layout?.presetName) next.presetName = `${screen.name} layout`;
+    installLayout(next);
     setSelectedId(String(screen.id));
-    setInitialLayout(normalizeSeatLayout(screen.layout));
+    setInitialLayout(clone(next));
+    setScreenName(screen.name);
+    setInitialScreenName(screen.name);
     setHasSavedLayout(screen.has_saved_layout);
-    setPresetId(screen.screen_type || "custom");
     setPast([]);
     setFuture([]);
     setAisleDraft({ afterPosition: 6, width: 1 });
@@ -124,24 +129,17 @@ export default function AdminSeatLayoutsManager() {
   }
 
   function discardChanges() {
-    if (!dirty || !window.confirm("Discard all unsaved changes and restore the layout as it was when you opened this screen?")) return;
+    if (!dirty || !window.confirm("Discard the unsaved screen name and layout preset changes?")) return;
     installLayout(initialLayout);
-    setPresetId(selectedScreen?.screen_type || "custom");
+    setScreenName(initialScreenName);
     setPast([]); setFuture([]); setError(""); setMessage("Unsaved changes discarded.");
   }
 
-  function resetLayout() {
-    if (!window.confirm("Reset this screen to its original reference layout? You can review it and undo before saving.")) return;
-    const next = createDefaultSeatLayout(selectedScreen?.screen_type || presetId, selectedScreen?.name || "");
-    setPresetId(selectedScreen?.screen_type || "custom");
-    installLayout(next, true);
-    setError(""); setMessage("Reference layout restored in this draft. Save layout to apply it to future showtimes.");
-  }
+  function updatePresetName(value) { changeLayout((next) => { next.presetName = value.slice(0, 80); }); }
 
-  function applyPreset() {
-    if (!window.confirm("Load this reference preset into the current draft? You can undo before saving.")) return;
-    installLayout(createDefaultSeatLayout(presetId, selectedScreen?.name || ""), true);
-    setError(""); setMessage("Preset loaded into the draft. Save layout to apply it to future showtimes.");
+  function updateScreenName(value) {
+    setScreenName(value.slice(0, 100));
+    setMessage(""); setError("");
   }
 
   function addRow() {
@@ -267,15 +265,17 @@ export default function AdminSeatLayoutsManager() {
     if (!layout || !selectedId) return;
     setSaving(true);
     try {
-      const response = await fetch("/api/admin/seat-layouts", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ auditoriumId: Number(selectedId), layout }) });
+      const response = await fetch("/api/admin/seat-layouts", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ auditoriumId: Number(selectedId), screenName: screenName.trim(), layout }) });
       const data = await readApiResponse(response, "Could not save the seat layout.");
       const next = normalizeSeatLayout(data.layout);
+      setScreenName(data.screenName);
+      setInitialScreenName(data.screenName);
       installLayout(next);
       setInitialLayout(clone(next));
       setHasSavedLayout(true);
       setPast([]); setFuture([]);
-      setCinemas((current) => current.map((cinema) => ({ ...cinema, auditoriums: cinema.auditoriums.map((screen) => String(screen.id) === selectedId ? { ...screen, layout: clone(next), has_saved_layout: true } : screen) })));
-      setMessage("Layout saved. It will be used by new showtimes; existing showtimes and bookings retain their original seats.");
+      setCinemas((current) => current.map((cinema) => ({ ...cinema, auditoriums: cinema.auditoriums.map((item) => String(item.id) === selectedId ? { ...item, name: data.screenName, layout: clone(next), has_saved_layout: true } : item) })));
+      setMessage("Screen name and its named layout preset were saved. New showtimes use this layout; existing showtimes and bookings retain their original seats.");
     } catch (cause) { setError(cause.message); }
     finally { setSaving(false); }
   }
@@ -288,7 +288,7 @@ export default function AdminSeatLayoutsManager() {
 
   return <>
     <section className="admin-panel seat-layout-toolbar">
-      <div><h2>Choose a screen</h2><p className="field-help">Each cinema screen has its own layout template. Saving changes the seats used when you create future showtimes.</p></div>
+      <div><h2>Choose a screen</h2><p className="field-help">Each screen keeps its own name and named seat layout preset. Save changes to use the layout for future showtimes.</p></div>
       <div className="seat-layout-screen-select"><label>Cinema screen<select value={selectedId} onChange={(event) => selectScreen(event.target.value)}>{cinemas.map((cinema) => <optgroup key={cinema.id} label={`${cinema.name} - ${cinema.city}`}>{cinema.auditoriums.map((item) => <option key={item.id} value={item.id}>{item.name} - {item.screen_type_name || item.screen_type}{item.status === "inactive" ? " (inactive)" : ""}</option>)}</optgroup>)}</select></label>
         {selectedScreen && <span className="screen-type-tag">{selectedScreen.cinema_name} · {selectedScreen.screen_type_name || selectedScreen.screen_type} · {seatsCount} seats</span>}
       </div>
@@ -296,8 +296,9 @@ export default function AdminSeatLayoutsManager() {
     </section>
     {error && <div className="notice notice-error">{error}</div>}{message && <div className="notice notice-success">{message}</div>}
     {layout && selectedScreen && <section className="admin-panel seat-layout-editor">
-      <div className="seat-layout-editor-heading"><div><p className="eyebrow">SEAT LAYOUT</p><h2>{selectedScreen.name}</h2><span className="field-help">{hasSavedLayout ? "Custom layout saved" : "Showing the reference preset; save after making changes."}</span></div>
-        <div className="seat-layout-save"><label>Reference preset<select value={presetId} onChange={(event) => setPresetId(event.target.value)}>{PRESETS.map(([id, name]) => <option value={id} key={id}>{name}</option>)}</select></label><button className="button button-small button-quiet" type="button" onClick={applyPreset}>Load preset</button><button className="button button-small button-quiet" type="button" onClick={resetLayout}>Reset layout</button><button className="button button-small" disabled={saving || !dirty} onClick={save}>{saving ? "Saving..." : "Save layout"}</button></div>
+      <div className="seat-layout-editor-heading"><div className="seat-layout-title"><p className="eyebrow">SEAT LAYOUT</p><h2>{screenName || selectedScreen.name}</h2><span className="field-help">{hasSavedLayout && selectedScreen.layout?.presetName ? "Saved independently for this screen" : "Name and save this screen's layout preset."}</span></div>
+        <div className="seat-layout-name-fields"><label>Screen name<input maxLength={100} value={screenName} onChange={(event) => updateScreenName(event.target.value)} /></label><label>Seat layout preset name<input maxLength={80} value={layout.presetName} onChange={(event) => updatePresetName(event.target.value)} /></label></div>
+        <div className="seat-layout-save"><button className="button button-small" disabled={saving || !dirty} onClick={save}>{saving ? "Saving..." : "Save screen layout"}</button></div>
       </div>
       <div className="seat-layout-history"><button className="button button-small button-quiet" type="button" onClick={undo} disabled={!past.length}>Undo</button><button className="button button-small button-quiet" type="button" onClick={redo} disabled={!future.length}>Redo</button>{dirty && <button className="button button-small button-quiet" type="button" onClick={discardChanges}>Discard changes</button>}<span className="field-help">{dirty ? "Draft has unsaved changes" : "All changes preview immediately"}</span></div>
       <div className="seat-editor-tabs" role="tablist" aria-label="Seat layout settings">
