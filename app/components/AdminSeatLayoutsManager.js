@@ -32,6 +32,10 @@ export default function AdminSeatLayoutsManager() {
   const [past, setPast] = useState([]);
   const [future, setFuture] = useState([]);
   const [tab, setTab] = useState("rows");
+  const [presets, setPresets] = useState([]);
+  const [selectedPresetId, setSelectedPresetId] = useState("");
+  const [presetNameDraft, setPresetNameDraft] = useState("");
+  const [presetSaving, setPresetSaving] = useState(false);
   const [aisleDraft, setAisleDraft] = useState({ afterPosition: 6, width: 1 });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -55,12 +59,17 @@ export default function AdminSeatLayoutsManager() {
 
   useEffect(() => {
     let active = true;
-    fetch("/api/admin/seat-layouts")
-      .then(async (response) => readApiResponse(response, "Could not load the screen seat layouts."))
-      .then((data) => {
+    Promise.all([
+      fetch("/api/admin/seat-layouts").then(async (response) => readApiResponse(response, "Could not load the screen seat layouts.")),
+      fetch("/api/admin/seat-layout-presets").then(async (response) => readApiResponse(response, "Could not load seat layout presets.")),
+    ])
+      .then(([data, presetData]) => {
         if (!active) return;
         const items = data.cinemas || [];
         setCinemas(items);
+        const savedPresets = presetData.presets || [];
+        setPresets(savedPresets);
+        if (savedPresets[0]) { setSelectedPresetId(savedPresets[0].id); setPresetNameDraft(savedPresets[0].name); }
         const first = items.flatMap((cinema) => cinema.auditoriums || [])[0];
         if (first) {
           const next = normalizeSeatLayout(first.layout);
@@ -136,6 +145,92 @@ export default function AdminSeatLayoutsManager() {
   }
 
   function updatePresetName(value) { changeLayout((next) => { next.presetName = value.slice(0, 80); }); }
+
+  function selectPreset(id) {
+    setSelectedPresetId(id);
+    const preset = presets.find((item) => item.id === id);
+    setPresetNameDraft(preset?.name || "");
+  }
+
+  function upsertPreset(preset) {
+    setPresets((current) => [...current.filter((item) => item.id !== preset.id), preset].sort((a, b) => a.name.localeCompare(b.name)));
+    setSelectedPresetId(preset.id);
+    setPresetNameDraft(preset.name);
+  }
+
+  async function saveAsPreset(sourceLayout = layout, requestedName = presetNameDraft) {
+    const name = requestedName.trim();
+    if (!name) { setError("Enter a name for the reusable preset."); return; }
+    if (!sourceLayout) return;
+    setError(""); setMessage(""); setPresetSaving(true);
+    try {
+      const response = await fetch("/api/admin/seat-layout-presets", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, layout: { ...clone(sourceLayout), presetName: name } }) });
+      const data = await readApiResponse(response, "Could not save the seat layout preset.");
+      upsertPreset(data.preset);
+      setMessage(`“${data.preset.name}” was saved to the shared preset library. It is a copy; screen layouts remain independent.`);
+    } catch (cause) { setError(cause.message); }
+    finally { setPresetSaving(false); }
+  }
+
+  function applySelectedPreset() {
+    const preset = presets.find((item) => item.id === selectedPresetId);
+    if (!preset) { setError("Choose a reusable preset first."); return; }
+    changeLayout((next) => Object.assign(next, clone(preset.layout), { presetName: preset.name }));
+    setMessage(`“${preset.name}” was copied into this screen's draft. Save the screen layout to use it for future showtimes.`);
+    setTab("rows");
+  }
+
+  async function renameSelectedPreset() {
+    const preset = presets.find((item) => item.id === selectedPresetId);
+    const name = presetNameDraft.trim();
+    if (!preset || !name) { setError("Choose a preset and enter its name."); return; }
+    setError(""); setMessage(""); setPresetSaving(true);
+    try {
+      const response = await fetch(`/api/admin/seat-layout-presets/${preset.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
+      const data = await readApiResponse(response, "Could not rename the preset.");
+      upsertPreset(data.preset);
+      setMessage(`Preset renamed to “${data.preset.name}”. Screens that already use it are unchanged.`);
+    } catch (cause) { setError(cause.message); }
+    finally { setPresetSaving(false); }
+  }
+
+  async function duplicateSelectedPreset() {
+    const preset = presets.find((item) => item.id === selectedPresetId);
+    const name = presetNameDraft.trim();
+    if (!preset || !name) { setError("Choose a preset and enter a name for its copy."); return; }
+    if (name.toLocaleLowerCase() === preset.name.toLocaleLowerCase()) { setError("Enter a different name for the copy."); return; }
+    await saveAsPreset(preset.layout, name);
+  }
+
+  async function updateSelectedPreset() {
+    const preset = presets.find((item) => item.id === selectedPresetId);
+    if (!preset || !layout) { setError("Choose a preset to update."); return; }
+    if (!window.confirm(`Replace the shared “${preset.name}” preset with the layout currently shown in the editor? Existing screen layouts will remain unchanged.`)) return;
+    setError(""); setMessage(""); setPresetSaving(true);
+    try {
+      const response = await fetch(`/api/admin/seat-layout-presets/${preset.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ layout: { ...clone(layout), presetName: preset.name } }) });
+      const data = await readApiResponse(response, "Could not update the preset.");
+      upsertPreset(data.preset);
+      setMessage(`Shared preset “${data.preset.name}” was updated. Existing screens remain independent.`);
+    } catch (cause) { setError(cause.message); }
+    finally { setPresetSaving(false); }
+  }
+
+  async function deleteSelectedPreset() {
+    const preset = presets.find((item) => item.id === selectedPresetId);
+    if (!preset || !window.confirm(`Delete the shared “${preset.name}” preset? Screens already using it will keep their saved copies.`)) return;
+    setError(""); setMessage(""); setPresetSaving(true);
+    try {
+      const response = await fetch(`/api/admin/seat-layout-presets/${preset.id}`, { method: "DELETE" });
+      await readApiResponse(response, "Could not delete the preset.");
+      const remaining = presets.filter((item) => item.id !== preset.id);
+      setPresets(remaining);
+      setSelectedPresetId(remaining[0]?.id || "");
+      setPresetNameDraft(remaining[0]?.name || "");
+      setMessage(`Preset “${preset.name}” was deleted. Screen layouts already copied from it were not changed.`);
+    } catch (cause) { setError(cause.message); }
+    finally { setPresetSaving(false); }
+  }
 
   function updateScreenName(value) {
     setScreenName(value.slice(0, 100));
@@ -305,6 +400,7 @@ export default function AdminSeatLayoutsManager() {
         <button type="button" role="tab" aria-selected={tab === "rows"} className={tab === "rows" ? "active" : ""} onClick={() => setTab("rows")}>Seat rows</button>
         <button type="button" role="tab" aria-selected={tab === "space"} className={tab === "space" ? "active" : ""} onClick={() => setTab("space")}>Aisles &amp; screen</button>
         <button type="button" role="tab" aria-selected={tab === "categories"} className={tab === "categories" ? "active" : ""} onClick={() => setTab("categories")}>Seat categories &amp; prices</button>
+        <button type="button" role="tab" aria-selected={tab === "presets"} className={tab === "presets" ? "active" : ""} onClick={() => setTab("presets")}>Preset library ({presets.length})</button>
       </div>
       <div className="seat-layout-preview">
         <div className="seat-layout-preview-grid" style={{ "--preview-screen-distance": `${screen.distance}px` }}>
@@ -317,6 +413,22 @@ export default function AdminSeatLayoutsManager() {
           })}
         </div>
       </div>
+      {tab === "presets" && <div className="seat-preset-library">
+        <div className="seat-row-editor-heading"><div><h3>Shared seat layout presets</h3><p className="field-help">Presets are shared across all cinemas. Applying one copies every row, seat number, margin, aisle, screen setting, category, and price into this screen&apos;s draft.</p></div></div>
+        <div className="seat-preset-controls">
+          <label>Preset library<select value={selectedPresetId} onChange={(event) => selectPreset(event.target.value)}><option value="">Choose a preset</option>{presets.map((preset) => <option value={preset.id} key={preset.id}>{preset.name} · {preset.layout.rows.reduce((sum, row) => sum + row.seats.length, 0)} seats</option>)}</select></label>
+          <label>Preset name<input maxLength={80} value={presetNameDraft} onChange={(event) => setPresetNameDraft(event.target.value)} placeholder="For example, IMAX" /></label>
+        </div>
+        <div className="seat-preset-actions">
+          <button className="button button-small" type="button" onClick={applySelectedPreset} disabled={!selectedPresetId}>Apply to this screen</button>
+          <button className="button button-small" type="button" onClick={() => saveAsPreset()} disabled={presetSaving}>{presetSaving ? "Saving..." : "Save current layout as preset"}</button>
+          <button className="button button-small button-quiet" type="button" onClick={renameSelectedPreset} disabled={!selectedPresetId || presetSaving}>Rename</button>
+          <button className="button button-small button-quiet" type="button" onClick={duplicateSelectedPreset} disabled={!selectedPresetId || presetSaving}>Duplicate</button>
+          <button className="button button-small button-quiet" type="button" onClick={updateSelectedPreset} disabled={!selectedPresetId || presetSaving}>Update from editor</button>
+          <button className="button button-small button-danger" type="button" onClick={deleteSelectedPreset} disabled={!selectedPresetId || presetSaving}>Delete preset</button>
+        </div>
+        <p className="field-help seat-preset-note">Screen layouts and library presets are saved separately. Editing this screen will not change the preset; updating a preset will not alter screens that already use it.</p>
+      </div>}
       {tab === "rows" && <div className="seat-row-editor">
         <div className="seat-row-editor-heading"><div><h3>Arrange seats by row</h3><p className="field-help">Margins and seat positions are measured in seat spaces. Blank spaces are walkways, never seats.</p></div><button className="button button-small" type="button" onClick={addRow}>Add row</button></div>
         {layout.rows.map((row, rowIndex) => <article className="seat-row-card" key={row.id}>
@@ -354,3 +466,4 @@ export default function AdminSeatLayoutsManager() {
     </section>}
   </>;
 }
+
