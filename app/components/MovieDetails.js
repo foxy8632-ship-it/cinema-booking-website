@@ -29,9 +29,11 @@ function getScreenFilterLabel(show) {
   if (catalogName && catalogName !== (preset?.label || "Normal screen")) return catalogName;
   if (/\bimax\b/i.test(name)) return "IMAX";
   if (/\bdolby\s+atmos\b/i.test(name)) return "Dolby Atmos";
+  const normalizedName = name.toLocaleLowerCase().replace(/[^a-z0-9]+/g, "");
+  const namedPreset = SCREEN_PRESETS.find((item) => item.id !== "custom" && item.label.toLocaleLowerCase().replace(/[^a-z0-9]+/g, "") === normalizedName);
+  if (namedPreset) return namedPreset.label;
   if (catalogName) return catalogName;
   if (preset) return preset.label;
-  const namedPreset = SCREEN_PRESETS.find((item) => item.id !== "custom" && item.label.toLocaleLowerCase() === name.toLocaleLowerCase());
   return namedPreset?.label || "Normal screen";
 }
 
