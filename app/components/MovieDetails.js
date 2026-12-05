@@ -5,20 +5,40 @@ import { useEffect, useState } from "react";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { posterCropStyle } from "@/lib/poster-crop";
 import CinemaPhoto from "@/app/components/CinemaPhoto";
+import { readApiResponse } from "@/lib/api-response";
 
 export default function MovieDetails({ movieId }) {
   const [movie, setMovie] = useState(null);
   const [shows, setShows] = useState([]);
   const [reviews, setReviews] = useState([]);
   const [error, setError] = useState("");
+  const [showtimesError, setShowtimesError] = useState("");
   const [posterFailed, setPosterFailed] = useState(false);
 
   useEffect(() => {
+    setError("");
+    setShowtimesError("");
+
     Promise.all([
-      fetch(`/api/movies/${movieId}`).then((r) => r.json().then((d) => { if (!r.ok) throw new Error(d.message); return d.movie; })),
-      fetch(`/api/movies/${movieId}/showtimes`).then((r) => r.json().then((d) => { if (!r.ok) throw new Error(d.message); return d.showtimes; })),
-      fetch(`/api/movies/${movieId}/reviews`).then((r) => r.json()).then((d) => d.reviews || []).catch(() => []),
-    ]).then(([movieData, showData, reviewData]) => { setMovie(movieData); setShows(showData); setReviews(reviewData); setPosterFailed(false); })
+      fetch("/api/movies/" + movieId).then((r) =>
+        readApiResponse(r, "Could not load this movie.")
+      ),
+      fetch("/api/movies/" + movieId + "/showtimes")
+        .then((r) => readApiResponse(r, "Showtimes are unavailable."))
+        .then((data) => ({ data }))
+        .catch((error) => ({ error })),
+      fetch("/api/movies/" + movieId + "/reviews")
+        .then((r) => readApiResponse(r, "Reviews are unavailable."))
+        .then((d) => d.reviews || [])
+        .catch(() => []),
+    ])
+      .then(([movieData, showResult, reviewData]) => {
+        setMovie(movieData.movie);
+        setShows(showResult.data?.showtimes || []);
+        setShowtimesError(showResult.error?.message || "");
+        setReviews(reviewData);
+        setPosterFailed(false);
+      })
       .catch((err) => setError(err.message || "Could not load this movie."));
   }, [movieId]);
 
@@ -38,7 +58,7 @@ export default function MovieDetails({ movieId }) {
           {movie.trailer_url && <a className="text-link" href={movie.trailer_url} target="_blank" rel="noreferrer">Watch trailer ↗</a>}
           <section className="showtimes-block">
             <div className="section-heading compact"><div><p className="eyebrow">PLAN YOUR VISIT</p><h2>Choose a showtime</h2></div></div>
-            {shows.length ? <div className="showtime-list">{shows.map((show) => (
+            {showtimesError ? <div className="notice notice-error">{showtimesError}</div> : shows.length ? <div className="showtime-list">{shows.map((show) => (
               <article className="showtime-card" key={show.id}>
                 <div className="showtime-location"><CinemaPhoto url={show.cinema_photo_url} alt="" className="showtime-cinema-photo" /><div className="showtime-location-copy"><strong>{show.cinema_name}</strong><span>{show.city} · {show.auditorium_name}</span><span>{formatDateTime(show.start_at)}</span></div></div>
                 <div className="showtime-action"><span>From {formatMoney(show.min_price)}</span><Link className="button button-small" href={`/book/${show.id}`}>Select seats</Link></div>
@@ -51,3 +71,4 @@ export default function MovieDetails({ movieId }) {
     </div>
   );
 }
+
