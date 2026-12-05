@@ -7,6 +7,20 @@ import { readApiResponse } from "@/lib/api-response";
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const maxPosition = (row) => Math.max(0, ...(row?.seats || []).map((seat) => Number(seat.position) || 0));
+const seatKey = (rowId, number) => `${rowId}:${number}`;
+
+function seatNumberMatches(filter, number) {
+  const query = String(filter || "").trim();
+  if (!query) return true;
+  const ranges = query.split(",").map((part) => part.trim()).filter(Boolean).map((part) => {
+    const match = part.match(/^(\d+)\s*[-–]\s*(\d+)$/);
+    if (match) return [Number(match[1]), Number(match[2])];
+    if (/^\d+$/.test(part)) return [Number(part), Number(part)];
+    return null;
+  });
+  if (ranges.length && ranges.every(Boolean)) return ranges.some(([start, end]) => number >= Math.min(start, end) && number <= Math.max(start, end));
+  return String(number).includes(query);
+}
 
 function nextRowLabel(rows) {
   for (let index = 0; index < 26; index += 1) {
@@ -32,6 +46,21 @@ export default function AdminSeatLayoutsManager() {
   const [past, setPast] = useState([]);
   const [future, setFuture] = useState([]);
   const [tab, setTab] = useState("rows");
+  const [bulkSection, setBulkSection] = useState("seats");
+  const [rowFilter, setRowFilter] = useState("");
+  const [seatNumberFilter, setSeatNumberFilter] = useState("");
+  const [seatCategoryFilter, setSeatCategoryFilter] = useState("");
+  const [selectedRowIds, setSelectedRowIds] = useState([]);
+  const [selectedSeatKeys, setSelectedSeatKeys] = useState([]);
+  const [rowRangeDraft, setRowRangeDraft] = useState("");
+  const [bulkMargins, setBulkMargins] = useState({ leftMargin: 0, rightMargin: 0, spacingAfter: 0 });
+  const [bulkMarginFields, setBulkMarginFields] = useState({ leftMargin: false, rightMargin: false, spacingAfter: false });
+  const [seatAddCounts, setSeatAddCounts] = useState({});
+  const [seatAddPositions, setSeatAddPositions] = useState({});
+  const [seatAddCategoryByRow, setSeatAddCategoryByRow] = useState({});
+  const [seatPreviewAction, setSeatPreviewAction] = useState("");
+  const [bulkCategoryId, setBulkCategoryId] = useState("");
+  const [newBulkCategory, setNewBulkCategory] = useState({ name: "", price: "", color: "#7c3aed" });
   const [presets, setPresets] = useState([]);
   const [selectedPresetId, setSelectedPresetId] = useState("");
   const [presetNameDraft, setPresetNameDraft] = useState("");
@@ -48,6 +77,15 @@ export default function AdminSeatLayoutsManager() {
   const categoryMap = useMemo(() => new Map((layout?.categories || []).map((category) => [category.id, category])), [layout]);
   const geometry = useMemo(() => getSeatMapGeometry(layout), [layout]);
   const geometryByRow = useMemo(() => new Map(geometry.rows.map((row) => [row.label, row])), [geometry]);
+  const visibleRows = useMemo(() => (layout?.rows || []).filter((row) => !rowFilter.trim() || row.label.toLocaleLowerCase().includes(rowFilter.trim().toLocaleLowerCase())), [layout, rowFilter]);
+  const visibleSeats = useMemo(() => visibleRows.flatMap((row) => row.seats.filter((seat) => seatNumberMatches(seatNumberFilter, Number(seat.number)) && (!seatCategoryFilter || seat.categoryId === seatCategoryFilter)).map((seat) => ({ row, seat, key: seatKey(row.id, seat.number) }))), [visibleRows, seatNumberFilter, seatCategoryFilter]);
+
+  useEffect(() => {
+    if (!dirty) return undefined;
+    const warnBeforeLeave = (event) => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload", warnBeforeLeave);
+    return () => window.removeEventListener("beforeunload", warnBeforeLeave);
+  }, [dirty]);
 
   function installLayout(value, record = false) {
     const next = value ? normalizeSeatLayout(clone(value)) : null;
@@ -120,6 +158,7 @@ export default function AdminSeatLayoutsManager() {
     setHasSavedLayout(screen.has_saved_layout);
     setPast([]);
     setFuture([]);
+    setSelectedRowIds([]); setSelectedSeatKeys([]); setSeatPreviewAction("");
     setAisleDraft({ afterPosition: 6, width: 1 });
     setError("");
     setMessage("");
@@ -143,11 +182,11 @@ export default function AdminSeatLayoutsManager() {
     setMessage(""); setError("");
   }
 
-  function discardChanges() {
-    if (!dirty || !window.confirm("Discard the unsaved screen name and layout preset changes?")) return;
+  function resetLayout() {
+    if (!dirty || !window.confirm("Restore this screen's last saved layout and name? Unsaved changes will be discarded.")) return;
     installLayout(initialLayout);
     setScreenName(initialScreenName);
-    setPast([]); setFuture([]); setError(""); setMessage("Unsaved changes discarded.");
+    setPast([]); setFuture([]); setError(""); setMessage("Draft restored to this screen's last saved layout.");
   }
 
   function updatePresetName(value) { changeLayout((next) => { next.presetName = value.slice(0, 80); }); }
@@ -245,10 +284,12 @@ export default function AdminSeatLayoutsManager() {
 
   function addRow() {
     if (layout.rows.length >= 60) { setError("A screen can have up to 60 rows."); return; }
-    if (seatsCount >= 1800) { setError("A screen can have up to 1,800 seats."); return; }
+    const category = layout.categories.find((item) => !item.paired) || layout.categories[0];
+    const newSeatCount = category.paired ? 2 : 1;
+    if (seatsCount + newSeatCount > 1800) { setError("A screen can have up to 1,800 seats."); return; }
     changeLayout((next) => {
       const label = nextRowLabel(next.rows);
-      if (label) next.rows.push({ id: `row-${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`, label, leftMargin: 0, rightMargin: 0, spacingAfter: 0, seats: [{ number: 1, position: 1, categoryId: next.categories[0].id }] });
+      if (label) next.rows.push({ id: `row-${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`, label, leftMargin: 0, rightMargin: 0, spacingAfter: 0, seats: Array.from({ length: newSeatCount }, (_, index) => ({ number: index + 1, position: index + 1, categoryId: category.id })) });
     });
   }
 
@@ -290,10 +331,14 @@ export default function AdminSeatLayoutsManager() {
 
   function addSeat(rowIndex) {
     const row = layout.rows[rowIndex];
-    if (maxPosition(row) >= 120 || row.seats.length >= 100) { setError("A row can use up to 100 seats across grid positions 1 through 120."); return; }
+    const category = layout.categories.find((item) => !item.paired) || layout.categories[0];
+    const count = category.paired ? 2 : 1;
+    if (maxPosition(row) + count > 120 || row.seats.length + count > 100) { setError("A row can use up to 100 seats across grid positions 1 through 120."); return; }
     changeLayout((next) => {
       const current = next.rows[rowIndex];
-      current.seats.push({ number: Math.max(0, ...current.seats.map((seat) => Number(seat.number))) + 1, position: maxPosition(current) + 1, categoryId: next.categories[0].id });
+      const usedNumbers = new Set(current.seats.map((seat) => Number(seat.number)));
+      let number = 1;
+      for (let index = 0; index < count; index += 1) { while (usedNumbers.has(number)) number += 1; current.seats.push({ number, position: maxPosition(current) + 1, categoryId: category.id }); usedNumbers.add(number++); }
     });
   }
 
@@ -312,6 +357,145 @@ export default function AdminSeatLayoutsManager() {
       } else if (field === "number") seat.number = Math.max(1, Math.min(999, Number(value) || 1));
       else seat.categoryId = value;
     });
+  }
+
+  function setVisibleSeatsSelected(checked) {
+    const visibleKeys = new Set(visibleSeats.map((item) => item.key));
+    setSelectedSeatKeys((current) => {
+      const next = new Set(current);
+      if (checked) for (const key of visibleKeys) next.add(key);
+      else for (const key of visibleKeys) next.delete(key);
+      return [...next];
+    });
+  }
+
+  function toggleSeatSelection(key, checked) {
+    setSelectedSeatKeys((current) => checked ? [...new Set([...current, key])] : current.filter((item) => item !== key));
+  }
+
+  function toggleBulkRow(rowId, checked) {
+    const row = layout.rows.find((item) => item.id === rowId);
+    if (!row) return;
+    const keys = row.seats.map((seat) => seatKey(row.id, seat.number));
+    setSelectedSeatKeys((current) => {
+      const next = new Set(current);
+      for (const key of keys) { if (checked) next.add(key); else next.delete(key); }
+      return [...next];
+    });
+  }
+
+  function toggleRowSelection(rowId, checked) {
+    setSelectedRowIds((current) => checked ? [...new Set([...current, rowId])] : current.filter((id) => id !== rowId));
+  }
+
+  function toggleVisibleRows(checked) {
+    const visibleIds = new Set(visibleRows.map((row) => row.id));
+    setSelectedRowIds((current) => {
+      const next = new Set(current);
+      if (checked) for (const id of visibleIds) next.add(id);
+      else for (const id of visibleIds) next.delete(id);
+      return [...next];
+    });
+  }
+
+  function selectRowRange() {
+    const match = rowRangeDraft.trim().toUpperCase().match(/^([A-Z0-9]{1,4})\s*[-–]\s*([A-Z0-9]{1,4})$/);
+    if (!match) { setError("Enter a row range such as A-F."); return; }
+    const start = match[1], end = match[2];
+    const low = start.localeCompare(end, undefined, { numeric: true }) <= 0 ? start : end;
+    const high = low === start ? end : start;
+    const ids = layout.rows.filter((row) => row.label.localeCompare(low, undefined, { numeric: true }) >= 0 && row.label.localeCompare(high, undefined, { numeric: true }) <= 0).map((row) => row.id);
+    if (!ids.length) { setError("No rows match that range."); return; }
+    setSelectedRowIds((current) => [...new Set([...current, ...ids])]);
+    setError("");
+  }
+
+  function applyBulkRowSettings() {
+    const fields = Object.entries(bulkMarginFields).filter(([, enabled]) => enabled).map(([field]) => field);
+    if (!selectedRowIds.length) { setError("Select one or more rows first."); return; }
+    if (!fields.length) { setError("Choose at least one row setting to apply."); return; }
+    changeLayout((next) => {
+      for (const row of next.rows) if (selectedRowIds.includes(row.id)) for (const field of fields) row[field] = Number(bulkMargins[field]) || 0;
+    });
+    setMessage(`Applied settings to ${selectedRowIds.length} selected row(s).`);
+  }
+
+  function resetSelectedRows() {
+    if (!selectedRowIds.length) { setError("Select one or more rows first."); return; }
+    if (!window.confirm(`Reset margins and row spacing for ${selectedRowIds.length} selected row(s)?`)) return;
+    changeLayout((next) => {
+      for (const row of next.rows) if (selectedRowIds.includes(row.id)) { row.leftMargin = 0; row.rightMargin = 0; row.spacingAfter = 0; }
+    });
+    setMessage(`Reset margins and spacing for ${selectedRowIds.length} selected row(s).`);
+  }
+
+  function addSeatsToSelectedRows() {
+    const targets = layout.rows.filter((row) => selectedRowIds.includes(row.id) && Number(seatAddCounts[row.id]) > 0);
+    if (!targets.length) { setError("Select rows and enter a seat count for at least one row."); return; }
+    if (layout.rows.reduce((sum, row) => sum + row.seats.length, 0) + targets.reduce((sum, row) => sum + Number(seatAddCounts[row.id]), 0) > 1800) { setError("The selected additions would exceed 1,800 seats per screen."); return; }
+    if (targets.some((row) => row.seats.length + Number(seatAddCounts[row.id]) > 100 || maxPosition(row) + Number(seatAddCounts[row.id]) > 120)) { setError("The selected rows would exceed 100 seats or grid position 120."); return; }
+    if (targets.some((row) => { const categoryId = seatAddCategoryByRow[row.id] || layout.categories.find((item) => !item.paired)?.id || layout.categories[0].id; const category = layout.categories.find((item) => item.id === categoryId); return category?.paired && (row.seats.filter((seat) => seat.categoryId === categoryId).length + Number(seatAddCounts[row.id])) % 2 !== 0; })) { setError("Add seats assigned to a paired category in even numbers per row."); return; }
+    if (targets.some((row) => { const config = seatAddPositions[row.id] || {}; const at = Number(config.position || 1); return config.mode === "position" && (!Number.isSafeInteger(at) || at < 1 || at > maxPosition(row) + 1); })) { setError("Choose an insertion position within each selected row."); return; }
+    changeLayout((next) => {
+      for (const row of next.rows) {
+        if (!selectedRowIds.includes(row.id)) continue;
+        const count = Number(seatAddCounts[row.id]) || 0;
+        if (!count) continue;
+        const placement = seatAddPositions[row.id]?.mode || "right";
+        const max = maxPosition(row);
+        const insertAt = placement === "left" ? 1 : placement === "right" ? max + 1 : Number(seatAddPositions[row.id]?.position || 1);
+        if (!Number.isSafeInteger(insertAt) || insertAt < 1 || insertAt > max + 1) continue;
+        const usedNumbers = new Set(row.seats.map((seat) => Number(seat.number)));
+        for (const seat of row.seats) if (Number(seat.position) >= insertAt) seat.position += count;
+        let number = 1;
+        const additions = [];
+        for (let index = 0; index < count; index += 1) {
+          while (usedNumbers.has(number)) number += 1;
+          additions.push({ number, position: insertAt + index, categoryId: seatAddCategoryByRow[row.id] || next.categories.find((item) => !item.paired)?.id || next.categories[0].id });
+          usedNumbers.add(number++);
+        }
+        row.seats.push(...additions);
+        row.seats.sort((a, b) => a.position - b.position);
+      }
+    });
+    setSeatAddCounts({});
+    setMessage(`Added seats to ${targets.length} selected row(s). Existing seat numbers were preserved.`);
+  }
+
+  function openSeatPreview(action) {
+    if (!selectedSeatKeys.length) { setError("Select one or more seats first."); return; }
+    if (action === "category" && !bulkCategoryId) { setError("Choose a category for the selected seats."); return; }
+    setSeatPreviewAction(action);
+    setError("");
+  }
+
+  function applySeatPreview() {
+    const selectedKeys = new Set(selectedSeatKeys);
+    const affected = layout.rows.flatMap((row) => row.seats.filter((seat) => selectedKeys.has(seatKey(row.id, seat.number))).map((seat) => ({ rowId: row.id, seatNumber: seat.number })));
+    if (!affected.length) { setSeatPreviewAction(""); return; }
+    if (seatPreviewAction === "price") {
+      const name = newBulkCategory.name.trim();
+      const price = Number(newBulkCategory.price);
+      if (!name || name.length > 40 || !Number.isSafeInteger(price) || price < 1 || price > 99999999) { setError("Enter a category name and whole-number price from 1 to 99,999,999 THB."); return; }
+      if (layout.categories.length >= 10) { setError("A screen can have up to 10 categories."); return; }
+      if (layout.categories.some((category) => category.name.toLocaleLowerCase() === name.toLocaleLowerCase())) { setError("That category already exists. Use category assignment or choose a new name to avoid changing other seats."); return; }
+      const category = { id: `category-${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`, name, price, color: newBulkCategory.color, paired: false };
+      changeLayout((next) => {
+        next.categories.push(category);
+        for (const row of next.rows) for (const seat of row.seats) if (selectedKeys.has(seatKey(row.id, seat.number))) seat.categoryId = category.id;
+      });
+      setNewBulkCategory({ name: "", price: "", color: "#7c3aed" });
+      setMessage(`Created ${category.name} at ${formatMoney(category.price)} and assigned it to ${affected.length} selected seats.`);
+    } else if (seatPreviewAction === "category") {
+      changeLayout((next) => { for (const row of next.rows) for (const seat of row.seats) if (selectedKeys.has(seatKey(row.id, seat.number))) seat.categoryId = bulkCategoryId; });
+      const category = layout.categories.find((item) => item.id === bulkCategoryId);
+      setMessage(`Assigned ${category?.name || "the selected category"} to ${affected.length} selected seats.`);
+    } else if (seatPreviewAction === "remove") {
+      changeLayout((next) => { for (const row of next.rows) row.seats = row.seats.filter((seat) => !selectedKeys.has(seatKey(row.id, seat.number))); });
+      setMessage(`Removed ${affected.length} seat(s). Remaining seat numbers and positions were left unchanged.`);
+    }
+    setSelectedSeatKeys([]);
+    setSeatPreviewAction("");
   }
 
   function addAisle() {
@@ -401,9 +585,10 @@ export default function AdminSeatLayoutsManager() {
         <div className="seat-layout-name-fields"><label>Screen name<input maxLength={100} value={screenName} onChange={(event) => updateScreenName(event.target.value)} /></label><label>Seat layout preset name<input maxLength={80} value={layout.presetName} onChange={(event) => updatePresetName(event.target.value)} /></label></div>
         <div className="seat-layout-save"><button className="button button-small" disabled={saving || !dirty} onClick={save}>{saving ? "Saving..." : "Save screen layout"}</button></div>
       </div>
-      <div className="seat-layout-history"><button className="button button-small button-quiet" type="button" onClick={undo} disabled={!past.length}>Undo</button><button className="button button-small button-quiet" type="button" onClick={redo} disabled={!future.length}>Redo</button>{dirty && <button className="button button-small button-quiet" type="button" onClick={discardChanges}>Discard changes</button>}<span className="field-help">{dirty ? "Draft has unsaved changes" : "All changes preview immediately"}</span></div>
+      <div className="seat-layout-history"><button className="button button-small button-quiet" type="button" onClick={undo} disabled={!past.length}>Undo</button><button className="button button-small button-quiet" type="button" onClick={redo} disabled={!future.length}>Redo</button><button className="button button-small button-quiet" type="button" onClick={resetLayout} disabled={!dirty}>Reset layout</button><span className="field-help">{dirty ? "Draft has unsaved changes" : "All changes preview immediately"}</span></div>
       <div className="seat-editor-tabs" role="tablist" aria-label="Seat layout settings">
         <button type="button" role="tab" aria-selected={tab === "rows"} className={tab === "rows" ? "active" : ""} onClick={() => setTab("rows")}>Seat rows</button>
+        <button type="button" role="tab" aria-selected={tab === "bulk"} className={tab === "bulk" ? "active" : ""} onClick={() => setTab("bulk")}>Bulk tools</button>
         <button type="button" role="tab" aria-selected={tab === "space"} className={tab === "space" ? "active" : ""} onClick={() => setTab("space")}>Aisles &amp; screen</button>
         <button type="button" role="tab" aria-selected={tab === "categories"} className={tab === "categories" ? "active" : ""} onClick={() => setTab("categories")}>Seat categories &amp; prices</button>
         <button type="button" role="tab" aria-selected={tab === "presets"} className={tab === "presets" ? "active" : ""} onClick={() => setTab("presets")}>Preset library ({presets.length})</button>
@@ -439,7 +624,7 @@ export default function AdminSeatLayoutsManager() {
         <div className="seat-row-editor-heading"><div><h3>Arrange seats by row</h3><p className="field-help">Margins and seat positions are measured in seat spaces. Blank spaces are walkways, never seats.</p></div><button className="button button-small" type="button" onClick={addRow}>Add row</button></div>
         {layout.rows.map((row, rowIndex) => <article className="seat-row-card" key={row.id}>
           <div className="seat-row-card-heading"><label>Row label<input maxLength={4} value={row.label} onChange={(event) => updateRow(rowIndex, "label", event.target.value)} /></label><span>{row.seats.length} seats</span><div><button className="button button-small button-quiet" type="button" disabled={rowIndex === 0} onClick={() => moveRow(rowIndex, -1)} aria-label={`Move row ${row.label} up`}>Up</button><button className="button button-small button-quiet" type="button" disabled={rowIndex === layout.rows.length - 1} onClick={() => moveRow(rowIndex, 1)} aria-label={`Move row ${row.label} down`}>Down</button><button className="button button-small button-quiet" type="button" onClick={() => duplicateRow(rowIndex)}>Duplicate</button><button className="button button-small button-danger" type="button" onClick={() => removeRow(rowIndex)}>Remove row</button></div></div>
-          <div className="seat-row-options"><label>Left margin (seat spaces)<input type="number" min="0" max="40" value={row.leftMargin || 0} onChange={(event) => updateRow(rowIndex, "leftMargin", event.target.value)} /></label><label>Right margin (seat spaces)<input type="number" min="0" max="40" value={row.rightMargin || 0} onChange={(event) => updateRow(rowIndex, "rightMargin", event.target.value)} /></label><label>Space after row (row heights)<input type="number" min="0" max="20" value={row.spacingAfter || 0} onChange={(event) => updateRow(rowIndex, "spacingAfter", event.target.value)} /></label></div>
+          <div className="seat-row-options"><label>Left margin (seat spaces)<input type="number" min="0" max="40" value={row.leftMargin || 0} onChange={(event) => updateRow(rowIndex, "leftMargin", event.target.value)} /></label><label>Right margin (seat spaces)<input type="number" min="0" max="40" value={row.rightMargin || 0} onChange={(event) => updateRow(rowIndex, "rightMargin", event.target.value)} /></label><label>Space after row (row heights)<input type="number" min="0" max="20" step="0.5" value={row.spacingAfter || 0} onChange={(event) => updateRow(rowIndex, "spacingAfter", event.target.value)} /></label></div>
           <div className="seat-row-card-seats">{[...row.seats].sort((a, b) => a.position - b.position).map((seat) => { const seatIndex = row.seats.indexOf(seat); return <div className="seat-layout-seat-card" key={`${row.id}-seat-${seatIndex}`}>
             <div className="seat-layout-seat-card-title"><span style={{ backgroundColor: categoryMap.get(seat.categoryId)?.color || "#58616f" }}></span><strong>{row.label}{seat.number}</strong><button className="icon-button" type="button" onClick={() => removeSeat(rowIndex, seatIndex)} aria-label={`Remove seat ${row.label}${seat.number}`}>Remove</button></div>
             <label>Seat number<input type="number" min="1" max="999" value={seat.number} onChange={(event) => updateSeat(rowIndex, seatIndex, "number", event.target.value)} /></label>
@@ -448,6 +633,31 @@ export default function AdminSeatLayoutsManager() {
           </div>; })}</div>
           <div className="seat-row-card-actions"><button className="button button-small button-quiet" type="button" onClick={() => addSeat(rowIndex)}>Add seat</button></div>
         </article>)}
+      </div>}
+      {tab === "bulk" && <div className="seat-bulk-editor">
+        <div className="seat-bulk-subtabs" role="tablist" aria-label="Bulk layout tools"><button type="button" className={bulkSection === "seats" ? "active" : ""} onClick={() => setBulkSection("seats")}>Seats and categories</button><button type="button" className={bulkSection === "rows" ? "active" : ""} onClick={() => setBulkSection("rows")}>Rows and seat counts</button></div>
+        {bulkSection === "seats" && <>
+          <div className="seat-row-editor-heading"><div><h3>Bulk seat selection</h3><p className="field-help">Filter seats by row, number or category, then select across as many rows as you need. Removal keeps the remaining numbers and positions in place.</p></div></div>
+          <div className="seat-bulk-filters"><label>Filter rows<input value={rowFilter} onChange={(event) => setRowFilter(event.target.value)} placeholder="For example, A or A–F" /></label><label>Seat number or ranges<input value={seatNumberFilter} onChange={(event) => setSeatNumberFilter(event.target.value)} placeholder="1, 3, 5-10, 15-20" /></label><label>Existing category<select value={seatCategoryFilter} onChange={(event) => setSeatCategoryFilter(event.target.value)}><option value="">All categories</option>{layout.categories.map((category) => <option value={category.id} key={category.id}>{category.name}</option>)}</select></label></div>
+          <div className="seat-bulk-toolbar"><span>{visibleSeats.length} visible · {selectedSeatKeys.length} selected</span><button className="button button-small button-quiet" type="button" onClick={() => setVisibleSeatsSelected(true)} disabled={!visibleSeats.length}>Select all visible</button><button className="button button-small button-quiet" type="button" onClick={() => setVisibleSeatsSelected(false)} disabled={!selectedSeatKeys.length}>Deselect visible</button><button className="button button-small button-quiet" type="button" onClick={() => setSelectedSeatKeys([])} disabled={!selectedSeatKeys.length}>Clear selection</button></div>
+          <div className="seat-bulk-list">{visibleRows.map((row) => {
+            const rowSeats = visibleSeats.filter((item) => item.row.id === row.id);
+            if (!rowSeats.length) return null;
+            const checkedCount = rowSeats.filter((item) => selectedSeatKeys.includes(item.key)).length;
+            return <section className="seat-bulk-row" key={row.id}><div className="seat-bulk-row-heading"><label><input type="checkbox" checked={checkedCount === rowSeats.length && rowSeats.length > 0} ref={(node) => { if (node) node.indeterminate = checkedCount > 0 && checkedCount < rowSeats.length; }} onChange={(event) => toggleBulkRow(row.id, event.target.checked)} /><strong>Row {row.label}</strong></label><span>{rowSeats.length} shown · {checkedCount} selected</span></div><div className="seat-bulk-seat-grid">{rowSeats.map(({ seat, key }) => { const category = categoryMap.get(seat.categoryId); return <label className="seat-bulk-seat" key={key}><input type="checkbox" checked={selectedSeatKeys.includes(key)} onChange={(event) => toggleSeatSelection(key, event.target.checked)} /><span style={{ "--preview-seat-color": category?.color || "#58616f" }}>{row.label}{seat.number}</span><small>{category?.name} · {formatMoney(category?.price || 0)}</small></label>; })}</div></section>;
+          })}{!visibleSeats.length && <p className="muted">No seats match these filters.</p>}</div>
+          <div className="seat-bulk-actions"><button className="button button-small button-danger" type="button" onClick={() => openSeatPreview("remove")} disabled={!selectedSeatKeys.length}>Preview removal</button><label>Assign category<select value={bulkCategoryId} onChange={(event) => setBulkCategoryId(event.target.value)}><option value="">Choose category</option>{layout.categories.map((category) => <option key={category.id} value={category.id}>{category.name} · {formatMoney(category.price)}</option>)}</select></label><button className="button button-small" type="button" onClick={() => openSeatPreview("category")} disabled={!selectedSeatKeys.length}>Preview category assignment</button></div>
+          <div className="seat-bulk-price"><strong>Set a different price for selected seats</strong><p className="field-help">Creates a separate category so other seats using existing categories keep their current prices.</p><label>New category name<input maxLength={40} value={newBulkCategory.name} onChange={(event) => setNewBulkCategory((current) => ({ ...current, name: event.target.value }))} /></label><label>Ticket price (THB)<input type="number" min="1" max="99999999" step="1" value={newBulkCategory.price} onChange={(event) => setNewBulkCategory((current) => ({ ...current, price: event.target.value }))} /></label><label>Seat color<input type="color" value={newBulkCategory.color} onChange={(event) => setNewBulkCategory((current) => ({ ...current, color: event.target.value }))} /></label><button className="button button-small" type="button" onClick={() => openSeatPreview("price")} disabled={!selectedSeatKeys.length || layout.categories.length >= 10}>Preview price category</button></div>
+          {seatPreviewAction && <div className="seat-bulk-preview"><strong>Preview: {seatPreviewAction === "remove" ? "remove" : seatPreviewAction === "category" ? "assign category to" : "set a new price for"} {selectedSeatKeys.length} selected seat(s)</strong><p>{layout.rows.flatMap((row) => row.seats.filter((seat) => selectedSeatKeys.includes(seatKey(row.id, seat.number))).map((seat) => `${row.label}${seat.number}`)).slice(0, 60).join(", ")}{selectedSeatKeys.length > 60 ? ` and ${selectedSeatKeys.length - 60} more` : ""}</p>{seatPreviewAction === "category" && <small>New category: {layout.categories.find((category) => category.id === bulkCategoryId)?.name}</small>}{seatPreviewAction === "price" && <small>{newBulkCategory.name || "New category"} · {newBulkCategory.price ? formatMoney(Number(newBulkCategory.price)) : "price not set"} · only these seats will be assigned</small>}<div><button className="button button-small" type="button" onClick={applySeatPreview}>Apply to draft</button><button className="button button-small button-quiet" type="button" onClick={() => setSeatPreviewAction("")}>Cancel</button></div></div>}
+        </>}
+        {bulkSection === "rows" && <>
+          <div className="seat-row-editor-heading"><div><h3>Bulk row customization</h3><p className="field-help">Select multiple rows, apply common margins or spacing, and enter per-row overrides in the table. Row spacing supports half-row increments.</p></div></div>
+          <div className="seat-bulk-toolbar"><span>{visibleRows.length} visible rows · {selectedRowIds.length} selected</span><button className="button button-small button-quiet" type="button" onClick={() => toggleVisibleRows(true)}>Select all visible</button><button className="button button-small button-quiet" type="button" onClick={() => toggleVisibleRows(false)}>Deselect visible</button><label className="seat-row-range">Select row range<input value={rowRangeDraft} onChange={(event) => setRowRangeDraft(event.target.value)} placeholder="A-F" /></label><button className="button button-small button-outline" type="button" onClick={selectRowRange}>Add range</button></div>
+          <div className="seat-bulk-common-settings">{[["leftMargin","Left margin (seat spaces)",0,40,1],["rightMargin","Right margin (seat spaces)",0,40,1],["spacingAfter","Space after row (row heights)",0,20,0.5]].map(([field,label,min,max,step]) => <label className="seat-bulk-setting" key={field}><span><input type="checkbox" checked={bulkMarginFields[field]} onChange={(event) => setBulkMarginFields((current) => ({ ...current, [field]: event.target.checked }))} />{label}</span><input type="number" min={min} max={max} step={step} value={bulkMargins[field]} onChange={(event) => setBulkMargins((current) => ({ ...current, [field]: Math.max(min, Math.min(max, Number(event.target.value) || 0)) }))} /></label>)}</div>
+          <div className="seat-bulk-actions"><button className="button button-small" type="button" onClick={applyBulkRowSettings} disabled={!selectedRowIds.length}>Apply checked settings to selected rows</button><button className="button button-small button-quiet" type="button" onClick={resetSelectedRows} disabled={!selectedRowIds.length}>Reset selected rows</button></div>
+          <div className="seat-bulk-row-table">{visibleRows.map((row) => { const index = layout.rows.findIndex((item) => item.id === row.id); return <div className="seat-bulk-row-settings" key={row.id}><label className="seat-bulk-row-select"><input type="checkbox" checked={selectedRowIds.includes(row.id)} onChange={(event) => toggleRowSelection(row.id, event.target.checked)} /><strong>Row {row.label}</strong><small>{row.seats.length} seats</small></label><label>Left<input type="number" min="0" max="40" value={row.leftMargin || 0} onChange={(event) => updateRow(index, "leftMargin", event.target.value)} /></label><label>Right<input type="number" min="0" max="40" value={row.rightMargin || 0} onChange={(event) => updateRow(index, "rightMargin", event.target.value)} /></label><label>Space after<input type="number" min="0" max="20" step="0.5" value={row.spacingAfter || 0} onChange={(event) => updateRow(index, "spacingAfter", event.target.value)} /></label><label>Add seats<input type="number" min="0" max={100-row.seats.length} value={seatAddCounts[row.id] || 0} onChange={(event) => setSeatAddCounts((current) => ({ ...current, [row.id]: Math.max(0,Math.min(100-row.seats.length,Number(event.target.value)||0)) }))} /></label><label>New category<select value={seatAddCategoryByRow[row.id] || layout.categories.find((category) => !category.paired)?.id || layout.categories[0].id} onChange={(event) => setSeatAddCategoryByRow((current) => ({ ...current, [row.id]: event.target.value }))}>{layout.categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label><label>Insert<select value={seatAddPositions[row.id]?.mode || "right"} onChange={(event) => setSeatAddPositions((current) => ({ ...current, [row.id]: { ...(current[row.id] || {}), mode: event.target.value } }))}><option value="left">Left</option><option value="right">Right</option><option value="position">At position</option></select></label>{seatAddPositions[row.id]?.mode === "position" && <label>Position<input type="number" min="1" max={maxPosition(row)+1} value={seatAddPositions[row.id]?.position || 1} onChange={(event) => setSeatAddPositions((current) => ({ ...current, [row.id]: { ...(current[row.id] || {}), position: event.target.value } }))} /></label>}</div>; })}</div>
+          <div className="seat-bulk-actions"><button className="button button-small" type="button" onClick={addSeatsToSelectedRows} disabled={!selectedRowIds.length}>Add entered seats to selected rows</button></div>
+        </>}
       </div>}
       {tab === "space" && <div className="seat-space-editor">
         <section className="seat-space-section"><div className="seat-row-editor-heading"><div><h3>Vertical aisles</h3><p className="field-help">Aisles add empty seat spaces between columns across every row. Move or resize them without changing seat numbers.</p></div></div>
@@ -464,7 +674,7 @@ export default function AdminSeatLayoutsManager() {
       {tab === "categories" && <div className="seat-category-editor">
         <div className="seat-row-editor-heading"><div><h3>Seat categories and prices</h3><p className="field-help">Each category has a customer-facing label, ticket price in THB, and seat color.</p></div><button className="button button-small" type="button" onClick={addCategory} disabled={layout.categories.length >= 10}>Add category</button></div>
         {layout.categories.map((category) => { const used = layout.rows.reduce((sum, row) => sum + row.seats.filter((seat) => seat.categoryId === category.id).length, 0); return <article className="seat-category-card" key={category.id}>
-          <label>Category name<input maxLength={40} value={category.name} onChange={(event) => updateCategory(category.id, "name", event.target.value)} /></label><label>Ticket price (THB)<input type="number" min="1" max="99999999" step="1" value={category.price} onChange={(event) => updateCategory(category.id, "price", event.target.value)} /></label><label>Seat color<input type="color" value={category.color} onChange={(event) => updateCategory(category.id, "color", event.target.value)} /></label>
+          <label>Category name<input maxLength={40} value={category.name} onChange={(event) => updateCategory(category.id, "name", event.target.value)} /></label><label>Ticket price (THB)<input type="number" min="1" max="99999999" step="1" value={category.price} onChange={(event) => updateCategory(category.id, "price", event.target.value)} /></label><label>Seat color<input type="color" value={category.color} onChange={(event) => updateCategory(category.id, "color", event.target.value)} /></label><label className="seat-category-pair"><input type="checkbox" checked={Boolean(category.paired)} onChange={(event) => updateCategory(category.id, "paired", event.target.checked)} />Select seats in pairs</label>
           <span>{used} seats use this category</span><button className="button button-small button-danger" type="button" disabled={used > 0 || layout.categories.length <= 1} title={used > 0 ? "Reassign seats before removing this category" : undefined} onClick={() => deleteCategory(category)}>Delete</button>
         </article>; })}
       </div>}
