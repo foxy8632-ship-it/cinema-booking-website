@@ -96,4 +96,3 @@ The cinema plan PDF is used as a route and layout reference. The three ZIP proje
 ## Configuration
 
 `NEXT_PUBLIC_CURRENCY` is set to `THB` by default. `BOOKING_CANCELLATION_HOURS` controls the customer cancellation cutoff for paid bookings. `PROMPTPAY_ID` (mobile 10 digits, national/tax ID 13 or e-wallet 15), `PAYMENT_VERIFY_MINUTES` (default 30) and `DEMO_PAYMENT_ENABLED` (default true) control payments.
-

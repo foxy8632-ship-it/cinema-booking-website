@@ -1,0 +1,14 @@
+import { NextResponse } from "next/server";
+import { pool } from "@/lib/db";
+
+export async function GET(_request, context) {
+  const { id } = await context.params;
+  const [showtimes] = await pool.execute(`SELECT s.id, s.movie_id, s.start_at, c.name AS cinema_name, c.city, c.photo_url AS cinema_photo_url,
+      a.name AS auditorium_name, MIN(ss.price) AS min_price
+    FROM showtimes s JOIN cinemas c ON c.id = s.cinema_id JOIN auditoriums a ON a.id = s.auditorium_id
+    JOIN showtime_seats ss ON ss.showtime_id = s.id
+    JOIN movies m ON m.id = s.movie_id
+    WHERE s.movie_id = ? AND s.status = 'scheduled' AND s.start_at > NOW() AND c.status = 'active' AND m.status = 'published'
+    GROUP BY s.id ORDER BY s.start_at`, [id]);
+  return NextResponse.json({ showtimes });
+}

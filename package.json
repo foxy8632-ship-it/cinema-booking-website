@@ -1,0 +1,29 @@
+{
+  "name": "cinema-booking-rbac",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint",
+    "db:init": "node --env-file=.env.local scripts/init-db.mjs",
+    "db:init:tidb": "node --env-file=.env.tidb.local scripts/init-db.mjs",
+    "db:restore": "node --env-file=.env.local scripts/restore-db-backup.mjs",
+    "db:seed": "node --env-file=.env.local scripts/seed-demo.mjs",
+    "db:seed:tidb": "node --env-file=.env.tidb.local scripts/seed-demo.mjs"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "jose": "^6.2.17",
+    "mysql2": "^3.24.6",
+    "next": "16.4.6",
+    "qrcode": "^1.5.4",
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  },
+  "devDependencies": {
+    "eslint": "^9",
+    "eslint-config-next": "16.4.6"
+  }
+}
