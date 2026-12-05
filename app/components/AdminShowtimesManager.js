@@ -304,7 +304,7 @@ export default function AdminShowtimesManager() {
                         return <div className={`cinema-screen-item ${screenSelected ? "selected" : ""}`} key={auditoriumId}>
                           <label className="cinema-screen-choice">
                             <input type="checkbox" checked={screenSelected} onChange={() => toggleAuditorium(id, auditorium)} />
-                            <span>{auditorium.auditorium_name} <small className="screen-type-tag">{preset.label}</small></span>
+                            <span>{auditorium.auditorium_name} <small className="screen-type-tag">{auditorium.screen_type_name || preset.label}</small></span>
                           </label>
                           {screenSelected && <>
                             <div className="screen-price-editor">
@@ -368,3 +368,4 @@ export default function AdminShowtimesManager() {
     </section>
   </>;
 }
+
