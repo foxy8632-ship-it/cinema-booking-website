@@ -82,6 +82,12 @@ export async function POST(request) {
     const movieRuntime = Number(movies[0].runtime_minutes || 120);
     if (!Number.isSafeInteger(movieRuntime) || movieRuntime < 1 || movieRuntime > 600) { await connection.rollback(); return jsonError("The movie runtime must be between 1 and 600 minutes."); }
     const runtime = movieRuntime + 20;
+    // Serialize all schedule writes for a screen so concurrent requests cannot
+    // both pass the same empty-slot conflict check.
+    const auditoriumIds = [...new Set(schedules.map((schedule) => schedule.auditoriumId))].sort((a, b) => a - b);
+    for (const auditoriumId of auditoriumIds) {
+      await connection.execute("SELECT id FROM auditoriums WHERE id = ? FOR UPDATE", [auditoriumId]);
+    }
     let createdCount = 0;
     let seatsCreated = 0;
     let skippedCount = 0;
@@ -110,7 +116,7 @@ export async function POST(request) {
         }
         const [conflicts] = await connection.execute(`SELECT id FROM showtimes WHERE auditorium_id = ? AND status = 'scheduled'
           AND start_at < DATE_ADD(STR_TO_DATE(?, '%Y-%m-%d %H:%i'), INTERVAL ? MINUTE)
-          AND end_at > STR_TO_DATE(?, '%Y-%m-%d %H:%i') LIMIT 1`, [schedule.auditoriumId, startAt, runtime, startAt]);
+          AND end_at > STR_TO_DATE(?, '%Y-%m-%d %H:%i') LIMIT 1 FOR UPDATE`, [schedule.auditoriumId, startAt, runtime, startAt]);
         if (conflicts.length) {
           skippedCount++;
           continue;
@@ -137,4 +143,5 @@ export async function POST(request) {
   } catch { await connection.rollback(); return jsonError("Could not create showtime. Check that the auditorium schedule does not conflict.", 500); }
   finally { connection.release(); }
 }
+
 

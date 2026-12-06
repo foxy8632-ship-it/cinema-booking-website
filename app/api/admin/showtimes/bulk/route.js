@@ -59,13 +59,24 @@ export async function POST(request) {
   try {
     await connection.beginTransaction();
     const placeholders = ids.map(() => "?").join(",");
-    const [shows] = await connection.execute(`SELECT id,start_at,end_at,status,auditorium_id,DATE_FORMAT(start_at,'%Y-%m-%d') AS show_date,TIMESTAMPDIFF(MINUTE,start_at,end_at) AS duration_minutes,public_visibility,manual_booking_enabled,announcement_at,booking_opens_at,booking_closes_at FROM showtimes WHERE id IN (${placeholders}) FOR UPDATE`, ids);
+    const [shows] = await connection.execute(`SELECT id,start_at,end_at,status,auditorium_id,start_at > NOW() AS is_future,DATE_FORMAT(start_at,'%Y-%m-%d') AS show_date,TIMESTAMPDIFF(MINUTE,start_at,end_at) AS duration_minutes,public_visibility,manual_booking_enabled,announcement_at,booking_opens_at,booking_closes_at FROM showtimes WHERE id IN (${placeholders}) FOR UPDATE`, ids);
     if (shows.length !== ids.length) { await connection.rollback(); return jsonError("One or more selected showtimes no longer exist.", 404); }
     let updatedCount = 0;
     let cancelledCount = 0;
     let skippedCount = 0;
     if (body.action === "edit_time") {
       if (shows.some((show) => show.status !== "scheduled" || Number(show.duration_minutes) < 1)) { await connection.rollback(); return jsonError("Only scheduled showtimes with a valid duration can be moved.", 409); }
+      if (shows.some((show) => Number(show.is_future) !== 1)) { await connection.rollback(); return jsonError("A screening that has already started cannot be moved.", 409); }
+      const [bookings] = await connection.execute(`SELECT id,status FROM bookings WHERE showtime_id IN (${placeholders}) FOR UPDATE`, ids);
+      if (bookings.some((booking) => booking.status === "checked_in")) { await connection.rollback(); return jsonError("A screening with checked-in tickets cannot be moved.", 409); }
+      // All schedule writers lock the auditorium row before checking overlaps.
+      // Keep the same sorted lock order as showtime creation to avoid races and
+      // reduce deadlocks when one bulk edit spans multiple screens.
+      const auditoriumIds = [...new Set(shows.map((show) => Number(show.auditorium_id)))].sort((a, b) => a - b);
+      for (const auditoriumId of auditoriumIds) {
+        const [lockedScreens] = await connection.execute("SELECT id FROM auditoriums WHERE id = ? FOR UPDATE", [auditoriumId]);
+        if (!lockedScreens.length) { await connection.rollback(); return jsonError("A selected screen no longer exists.", 409); }
+      }
       const proposals = shows.map((show) => {
         const targetMinute = Number(new Date(`${show.show_date}T${body.newTime}:00Z`)) / 60_000;
         return { ...show, targetStart: `${show.show_date} ${body.newTime}`, targetMinute, targetEndMinute: targetMinute + Number(show.duration_minutes) };
@@ -75,7 +86,7 @@ export async function POST(request) {
         if (Number(future.is_future) !== 1) { await connection.rollback(); return jsonError("The new showtime must be in the future on every selected screening date.", 409); }
         const [conflicts] = await connection.execute(`SELECT id FROM showtimes WHERE auditorium_id=? AND status='scheduled' AND id NOT IN (${placeholders})
           AND start_at < DATE_ADD(STR_TO_DATE(?, '%Y-%m-%d %H:%i'), INTERVAL ? MINUTE)
-          AND end_at > STR_TO_DATE(?, '%Y-%m-%d %H:%i') LIMIT 1`, [proposal.auditorium_id, ...ids, proposal.targetStart, Number(proposal.duration_minutes), proposal.targetStart]);
+          AND end_at > STR_TO_DATE(?, '%Y-%m-%d %H:%i') LIMIT 1 FOR UPDATE`, [proposal.auditorium_id, ...ids, proposal.targetStart, Number(proposal.duration_minutes), proposal.targetStart]);
         if (conflicts.length) { await connection.rollback(); return jsonError("The new showtime conflicts with another screening on the same screen.", 409); }
       }
       for (let index = 0; index < proposals.length; index += 1) {
@@ -147,3 +158,4 @@ export async function POST(request) {
     connection.release();
   }
 }
+

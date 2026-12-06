@@ -1,13 +1,30 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import mysql from "mysql2/promise";
 
 const baseUrl = process.env.E2E_BASE_URL || "http://127.0.0.1:3000";
 const adminEmail = process.env.ADMIN_EMAIL;
 const adminPassword = process.env.ADMIN_PASSWORD;
+const e2eUrl = new URL(baseUrl);
 
 if (!adminEmail || !adminPassword) {
   throw new Error("Set the isolated E2E admin credentials before running this test.");
 }
+if (!["localhost", "127.0.0.1"].includes(e2eUrl.hostname) || process.env.DB_NAME !== "cinema_booking_e2e") {
+  throw new Error("Showtime E2E may only run against localhost and the disposable cinema_booking_e2e database.");
+}
+
+const testDb = await mysql.createConnection({
+  host: process.env.DB_HOST || "127.0.0.1",
+  port: Number(process.env.DB_PORT || 3306),
+  user: process.env.DB_USER || "root",
+  password: process.env.DB_PASSWORD || "",
+  database: process.env.DB_NAME,
+  timezone: "+07:00",
+});
+await testDb.query("SET time_zone = '+07:00'");
+const [[databaseIdentity]] = await testDb.query("SELECT DATABASE() AS name");
+assert.equal(databaseIdentity.name, "cinema_booking_e2e", "The E2E database connection must be disposable");
 
 async function request(path, { method = "GET", body, cookie } = {}) {
   const response = await fetch(new URL(path, baseUrl), {
@@ -150,6 +167,26 @@ async function main() {
   });
   expectStatus(conflict, 409, "Reject an overlapping showtime on the same screen");
 
+  const raceSlot = `${dateOffset(30)}T16:00`;
+  const racePayload = {
+    movieId: movie.id,
+    schedules: [{ cinemaId: cinema.id, auditoriumId: auditorium.auditorium_id, startAts: [raceSlot], prices, availability }],
+  };
+  const concurrentCreates = await Promise.all([
+    adminRequest(adminCookie, "/api/admin/showtimes", "POST", racePayload),
+    adminRequest(adminCookie, "/api/admin/showtimes", "POST", racePayload),
+  ]);
+  assert.deepEqual(concurrentCreates.map((result) => result.response.status).sort(), [201, 409], "Only one concurrent schedule request may claim a screen slot");
+  const afterConcurrentCreate = await adminRequest(adminCookie, "/api/admin/showtimes");
+  expectStatus(afterConcurrentCreate, 200, "Verify concurrent showtime conflict handling");
+  const raceShows = afterConcurrentCreate.data.showtimes.filter((show) =>
+    String(show.movie_id) === String(movie.id)
+    && String(show.auditorium_id) === String(auditorium.auditorium_id)
+    && String(show.start_at).startsWith(sqlDateTime(raceSlot)),
+  );
+  assert.equal(raceShows.length, 1, "Concurrent scheduling must not create duplicate showtimes");
+  const raceShow = raceShows[0];
+
   const customerEmail = `showtime-e2e-${randomUUID()}@example.test`;
   const customerPassword = "E2E-Only-Customer-Password-2026!";
   const registered = await request("/api/register", {
@@ -158,6 +195,24 @@ async function main() {
   });
   expectStatus(registered, 201, "Create isolated customer account");
   const customerCookie = await signIn(customerEmail, customerPassword);
+
+  const [[scheduleClock]] = await testDb.query(`SELECT
+    DATE_FORMAT(NOW(), '%Y-%m-%d') AS today,
+    DATE_FORMAT(DATE_SUB(NOW(), INTERVAL 2 MINUTE), '%Y-%m-%d') AS past_day,
+    DATE_FORMAT(DATE_SUB(NOW(), INTERVAL 2 MINUTE), '%Y-%m-%d %H:%i') AS started_at,
+    DATE_FORMAT(DATE_ADD(NOW(), INTERVAL 5 MINUTE), '%Y-%m-%d') AS future_day,
+    TIME_FORMAT(DATE_ADD(NOW(), INTERVAL 5 MINUTE), '%H:%i') AS future_time,
+    DATE_FORMAT(DATE_ADD(NOW(), INTERVAL 2 HOUR), '%Y-%m-%d %H:%i') AS future_end`);
+  if (scheduleClock.today === scheduleClock.past_day && scheduleClock.today === scheduleClock.future_day) {
+    await testDb.execute("UPDATE showtimes SET start_at=STR_TO_DATE(?, '%Y-%m-%d %H:%i'),end_at=STR_TO_DATE(?, '%Y-%m-%d %H:%i') WHERE id=?", [scheduleClock.started_at, scheduleClock.future_end, raceShow.id]);
+    const startedEdit = await adminRequest(adminCookie, "/api/admin/showtimes/bulk", "POST", {
+      action: "edit_time",
+      showtimeIds: [raceShow.id],
+      newTime: scheduleClock.future_time,
+    });
+    expectStatus(startedEdit, 409, "Reject moving a screening that has already started");
+    assert.match(startedEdit.data.message, /already started/i, "Started screenings should receive a clear refusal");
+  }
 
   const lockedSeats = await request(`/api/showtimes/${bookingShow.id}/seats`);
   expectStatus(lockedSeats, 200, "Load seat map before booking opens");
@@ -254,10 +309,11 @@ async function main() {
   assert.ok(retainedBooking, "The booking record should remain available to its customer");
   assert.equal(retainedBooking.status, "cancelled", "Cancelling the showtime should preserve and cancel its reservation");
 
-  console.log("Showtime E2E passed: creation, calendar lock, opening/closing, seat reservation, conflict detection, bulk time edit, and safe cancellation.");
+  console.log("Showtime E2E passed: creation, calendar lock, booking windows, seat reservation, conflict and concurrent-write protection, bulk time edit, started-showtime protection, and safe cancellation.");
 }
 
-main().catch((error) => {
+main().finally(() => testDb.end()).catch((error) => {
   console.error(error);
   process.exitCode = 1;
 });
+
