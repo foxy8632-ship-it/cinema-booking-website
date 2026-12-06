@@ -48,7 +48,7 @@ export async function POST(request) {
       }
     }
     const marks = seatIds.map(() => "?").join(",");
-    const [seats] = await connection.execute(`SELECT id,row_label,seat_number,category,price FROM showtime_seats WHERE showtime_id = ? AND id IN (${marks}) AND status = 'available' FOR UPDATE`, [showtimeId, ...seatIds]);
+    const [seats] = await connection.execute(`SELECT id,row_label,seat_number,category,price FROM showtime_seats WHERE showtime_id = ? AND id IN (${marks}) AND status = 'available' AND layout_active=1 FOR UPDATE`, [showtimeId, ...seatIds]);
     if (seats.length !== seatIds.length) { await connection.rollback(); return jsonError("One or more seats are no longer available. Refresh the map and choose again.", 409); }
     const selectedPositions = new Set(seats.map((seat) => `${seat.row_label}:${seat.seat_number}`));
     for (const seat of seats) {

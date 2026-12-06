@@ -167,6 +167,7 @@ CREATE TABLE IF NOT EXISTS showtime_seats (
   layout_column SMALLINT UNSIGNED NOT NULL DEFAULT 0,
   category VARCHAR(40) NOT NULL DEFAULT 'Normal',
   category_color CHAR(7) NOT NULL DEFAULT '#58616f',
+  layout_active TINYINT(1) NOT NULL DEFAULT 1,
   price DECIMAL(10,2) NOT NULL,
   status ENUM('available', 'held', 'booked') NOT NULL DEFAULT 'available',
   hold_booking_id BIGINT UNSIGNED NULL,

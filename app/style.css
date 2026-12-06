@@ -833,3 +833,20 @@ h3 { line-height: 1.22; }
   .screening-individual-list{position:fixed;top:15vh;right:5vw;left:5vw;width:90vw;max-height:70vh}
 }
 
+.seat-layout-sync-note{margin:10px 0 0;color:#64717d;font-size:.75rem;line-height:1.5}
+.seat-editor-tabs{align-items:center}
+.seat-editor-more-controls{position:relative}
+.seat-editor-more-controls>summary,.seat-row-options-disclosure>summary,.seat-row-seat-settings>summary,.seat-row-actions>summary{cursor:pointer;color:#536372;font-size:.78rem;font-weight:750;list-style:none}
+.seat-editor-more-controls>summary::-webkit-details-marker,.seat-row-options-disclosure>summary::-webkit-details-marker,.seat-row-seat-settings>summary::-webkit-details-marker,.seat-row-actions>summary::-webkit-details-marker{display:none}
+.seat-editor-more-controls>summary{padding:8px 12px;border:1px solid #d7e0e8;border-radius:8px;background:#fff}
+.seat-editor-more-buttons{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px;padding:7px;border:1px solid #d7e0e8;border-radius:9px;background:#fff}
+.seat-editor-more-buttons button{padding:7px 10px;border:0;border-radius:7px;color:#536372;background:transparent;font-size:.76rem;font-weight:700}
+.seat-editor-more-buttons button.active{color:#176785;background:#e9f5f9}
+.seat-row-card-heading{flex-wrap:wrap}
+.seat-row-quick-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.seat-row-options-disclosure,.seat-row-seat-settings{margin-top:8px;padding:9px 10px;border:1px solid #e2e8ee;border-radius:8px;background:#fff}
+.seat-row-options-disclosure[open]>summary,.seat-row-seat-settings[open]>summary{margin-bottom:7px}
+.seat-row-actions>summary{padding:7px 9px;border:1px solid #d7e0e8;border-radius:7px;background:#fff}
+.seat-row-actions[open]>div{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.seat-row-card-seats{padding-bottom:0}
+@media(max-width:760px){.seat-layout-editor-heading{align-items:stretch}.seat-layout-name-fields{grid-template-columns:1fr}.seat-layout-save .button{width:100%}.seat-editor-more-buttons{display:grid;grid-template-columns:1fr 1fr}.seat-editor-more-buttons button{min-height:38px}.seat-row-card-heading label{width:100%}.seat-row-quick-actions{width:100%}.seat-row-quick-actions>.button{flex:1}}

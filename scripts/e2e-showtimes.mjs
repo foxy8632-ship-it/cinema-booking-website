@@ -148,6 +148,62 @@ async function main() {
   });
   const [bookingShow, editShowA, editShowB] = createdShows;
 
+  const originalSeatMap = await request(`/api/showtimes/${bookingShow.id}/seats`);
+  expectStatus(originalSeatMap, 200, "Load the original layout for a future showtime");
+  const seatLayoutData = await adminRequest(adminCookie, "/api/admin/seat-layouts");
+  expectStatus(seatLayoutData, 200, "Load screen layouts before updating one");
+  const targetScreen = seatLayoutData.data.cinemas.flatMap((item) => item.auditoriums || [])
+    .find((item) => String(item.id) === String(auditorium.auditorium_id));
+  assert.ok(targetScreen, "The scheduled screen should appear in the seat layout editor");
+  const baseCategory = targetScreen.layout.categories.find((category) => !category.paired) || targetScreen.layout.categories[0];
+  const firstRow = targetScreen.layout.rows[0];
+  const secondRow = targetScreen.layout.rows[1];
+  assert.ok(firstRow && secondRow && firstRow.seats.length >= 2 && secondRow.seats.length >= 2, "The starting layout should have two rows with seats");
+  const customLayout = {
+    ...targetScreen.layout,
+    presetName: "E2E customer layout",
+    columnCount: 3,
+    categories: [{ ...baseCategory, paired: false }],
+    aisles: [{ id: "e2e-center-aisle", afterPosition: 1, width: 2 }],
+    screen: { width: 82, distance: 48, alignment: "center" },
+    rows: [
+      { ...firstRow, leftMargin: 1, rightMargin: 2, spacingAfter: 1, seats: [
+        { number: 1, position: 1, categoryId: baseCategory.id },
+        { number: 2, position: 3, categoryId: baseCategory.id },
+      ] },
+      { ...secondRow, leftMargin: 0, rightMargin: 0, spacingAfter: 0, seats: [
+        { number: 1, position: 1, categoryId: baseCategory.id },
+        { number: 2, position: 2, categoryId: baseCategory.id },
+      ] },
+    ],
+  };
+  const initialSeatIds = new Map(originalSeatMap.data.seats.map((item) => [`${item.row_label}:${item.seat_number}`, Number(item.id)]));
+  const layoutSaved = await adminRequest(adminCookie, "/api/admin/seat-layouts", "PUT", {
+    auditoriumId: auditorium.auditorium_id,
+    screenName: targetScreen.name,
+    layout: customLayout,
+  });
+  expectStatus(layoutSaved, 200, "Apply a saved screen layout to upcoming showtimes");
+  assert.ok(Number(layoutSaved.data.updatedShowtimeCount) >= 3, "Unbooked upcoming showtimes should be refreshed from the screen layout");
+  const customerSeatMap = await request(`/api/showtimes/${bookingShow.id}/seats`);
+  expectStatus(customerSeatMap, 200, "Load the saved screen layout as a customer");
+  assert.equal(customerSeatMap.data.seats.length, 4, "The customer map should show only seats in the saved layout");
+  assert.equal(customerSeatMap.data.layout.rows.length, 2, "The customer map should use the saved row count");
+  assert.equal(customerSeatMap.data.layout.rows[0].leftMargin, 1, "The customer map should use the saved row margin");
+  assert.equal(customerSeatMap.data.layout.aisles[0].width, 2, "The customer map should use the saved aisle width");
+  assert.equal(customerSeatMap.data.layout.screen.width, 82, "The customer map should use the saved screen width");
+  for (const row of customLayout.rows) {
+    for (const seat of row.seats) {
+      const key = `${row.label}:${seat.number}`;
+      assert.equal(Number(customerSeatMap.data.seats.find((item) => `${item.row_label}:${item.seat_number}` === key)?.id), initialSeatIds.get(key), `Existing seat ID ${key} should be retained`);
+    }
+  }
+  const activeSeatIds = new Set(customerSeatMap.data.seats.map((item) => Number(item.id)));
+  const retiredSeat = originalSeatMap.data.seats.find((item) => !activeSeatIds.has(Number(item.id)));
+  assert.ok(retiredSeat, "Seats removed from the layout should be retired rather than deleted");
+  const [[retiredSeatRecord]] = await testDb.query("SELECT layout_active FROM showtime_seats WHERE id=?", [retiredSeat.id]);
+  assert.equal(Number(retiredSeatRecord.layout_active), 0, "Retired seats should remain stored but not bookable");
+
   const calendar = await request(`/api/movies/${movie.id}/showtimes`);
   expectStatus(calendar, 200, "Load customer showtime calendar");
   const lockedDateShow = calendar.data.showtimes.find((show) => String(show.id) === String(bookingShow.id));
@@ -241,6 +297,13 @@ async function main() {
   const availableSeat = openSeats.data.seats.find((item) => item.display_status === "available");
   assert.ok(availableSeat, "The opened seat map should include an available seat");
 
+  const retiredSeatBooking = await request("/api/bookings", {
+    method: "POST",
+    cookie: customerCookie,
+    body: { showtimeId: bookingShow.id, seatIds: [Number(retiredSeat.id)] },
+  });
+  expectStatus(retiredSeatBooking, 409, "Reject booking an ID retired from the current seat layout");
+
   const reservation = await request("/api/bookings", {
     method: "POST",
     cookie: customerCookie,
@@ -257,6 +320,24 @@ async function main() {
     "held",
     "The selected seat should be held after reservation",
   );
+
+  const reservedLayout = JSON.stringify(heldSeats.data.layout);
+  const changedLayout = {
+    ...customLayout,
+    presetName: "E2E changed layout",
+    rows: customLayout.rows.map((row, index) => ({ ...row, label: index === 0 ? "X" : "Y" })),
+  };
+  const savedDuringHold = await adminRequest(adminCookie, "/api/admin/seat-layouts", "PUT", {
+    auditoriumId: auditorium.auditorium_id,
+    screenName: targetScreen.name,
+    layout: changedLayout,
+  });
+  expectStatus(savedDuringHold, 200, "Save a new screen layout while a showtime has a reservation");
+  assert.ok(Number(savedDuringHold.data.preservedShowtimeCount) >= 1, "Showtimes with reservations should keep their existing layout");
+  const preservedSeatMap = await request(`/api/showtimes/${bookingShow.id}/seats`);
+  expectStatus(preservedSeatMap, 200, "Verify the reserved showtime seat map stays unchanged");
+  assert.equal(JSON.stringify(preservedSeatMap.data.layout), reservedLayout, "A reserved showtime layout must not be replaced");
+  assert.ok(preservedSeatMap.data.seats.some((item) => String(item.id) === String(availableSeat.id) && item.display_status === "held"), "The held seat ID and reservation should remain unchanged");
 
   const closed = await adminRequest(adminCookie, "/api/admin/showtimes/bulk", "POST", {
     action: "availability",
@@ -309,11 +390,10 @@ async function main() {
   assert.ok(retainedBooking, "The booking record should remain available to its customer");
   assert.equal(retainedBooking.status, "cancelled", "Cancelling the showtime should preserve and cancel its reservation");
 
-  console.log("Showtime E2E passed: creation, calendar lock, booking windows, seat reservation, conflict and concurrent-write protection, bulk time edit, started-showtime protection, and safe cancellation.");
+  console.log("Showtime E2E passed: showtime creation, screen layout sync, preserved seat IDs and reservations, retired seat protection, calendar locks, booking windows, seat reservation, conflicts, bulk time editing, and safe cancellation.");
 }
 
 main().finally(() => testDb.end()).catch((error) => {
   console.error(error);
   process.exitCode = 1;
 });
-

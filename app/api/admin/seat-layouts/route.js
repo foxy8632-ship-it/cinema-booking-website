@@ -7,6 +7,7 @@ import { createDefaultSeatLayout, normalizeSeatLayout } from "@/lib/seat-layouts
 import { ensureSeatLayoutSchema, parseStoredSeatLayout } from "@/lib/seat-layout-schema";
 import { ensureScreenTypeCatalog } from "@/lib/screen-type-catalog";
 import { validateSeatLayout } from "@/lib/seat-layout-validation";
+import { applyLayoutToUnbookedShowtime } from "@/lib/showtime-seat-layouts";
 
 export async function GET(request){
  const {error}=await requirePermission(request,"showtime:manage");
@@ -57,9 +58,17 @@ export async function PUT(request){
   if(screens[0].name!==screenName)await connection.execute("UPDATE auditoriums SET name=? WHERE id=?",[screenName,auditoriumId]);
   await connection.execute(`INSERT INTO auditorium_seat_layouts(auditorium_id,layout_json,updated_by_user_id) VALUES(?,?,?)
    ON DUPLICATE KEY UPDATE layout_json=VALUES(layout_json),updated_by_user_id=VALUES(updated_by_user_id)`,[auditoriumId,JSON.stringify(layout),user.id]);
+  const [upcomingShowtimes]=await connection.execute(`SELECT id FROM showtimes WHERE auditorium_id=? AND status='scheduled' AND start_at>NOW() ORDER BY id FOR UPDATE`,[auditoriumId]);
+  let updatedShowtimeCount=0;
+  let preservedShowtimeCount=0;
+  for(const showtime of upcomingShowtimes){
+   const result=await applyLayoutToUnbookedShowtime(connection,showtime.id,layout);
+   if(result.updated)updatedShowtimeCount+=1;
+   else preservedShowtimeCount+=1;
+  }
   await writeAudit(connection,user.id,"seat_layout.updated","auditorium",auditoriumId,{screenName,presetName:layout.presetName,rows:layout.rows.length,seats:layout.rows.reduce((sum,row)=>sum+row.seats.length,0),categories:layout.categories.length});
   await connection.commit();
-  return NextResponse.json({ok:true,layout,screenName});
+  return NextResponse.json({ok:true,layout,screenName,updatedShowtimeCount,preservedShowtimeCount});
  }catch{await connection.rollback();return jsonError("Could not save the seat layout.",500)}
  finally{connection.release()}
 }
