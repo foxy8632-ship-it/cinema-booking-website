@@ -14,4 +14,3 @@ CREATE TABLE IF NOT EXISTS seat_layout_presets (
   CONSTRAINT fk_seat_layout_preset_updated_by FOREIGN KEY (updated_by_user_id)
     REFERENCES users(id) ON DELETE SET NULL
 );
-

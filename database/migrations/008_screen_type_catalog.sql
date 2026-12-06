@@ -16,4 +16,3 @@ INSERT IGNORE INTO screen_types (id, name) VALUES
   ('dolby-atmos', 'Dolby Atmos'),
   ('vip-cinema', 'VIP Cinema'),
   ('custom', 'Normal screen');
-

@@ -11,4 +11,3 @@ CREATE TABLE IF NOT EXISTS auditorium_seat_layouts (
 ALTER TABLE showtime_seats ADD COLUMN layout_row SMALLINT UNSIGNED NOT NULL DEFAULT 0 AFTER row_label;
 ALTER TABLE showtime_seats ADD COLUMN layout_column SMALLINT UNSIGNED NOT NULL DEFAULT 0 AFTER seat_number;
 ALTER TABLE showtime_seats ADD COLUMN category_color CHAR(7) NOT NULL DEFAULT '#58616f' AFTER category;
-

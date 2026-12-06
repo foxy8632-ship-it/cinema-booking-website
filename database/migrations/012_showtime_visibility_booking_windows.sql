@@ -6,4 +6,3 @@ ALTER TABLE showtimes
   ADD COLUMN announcement_at DATETIME NULL,
   ADD COLUMN booking_opens_at DATETIME NULL,
   ADD COLUMN booking_closes_at DATETIME NULL;
-

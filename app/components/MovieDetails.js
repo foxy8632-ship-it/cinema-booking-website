@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { formatDateTime, formatMoney } from "@/lib/format";
+import { formatDateTime, formatMoney, parseCinemaDateTime } from "@/lib/format";
 import { posterCropStyle } from "@/lib/poster-crop";
 import CinemaPhoto from "@/app/components/CinemaPhoto";
 import { readApiResponse } from "@/lib/api-response";
@@ -11,15 +11,16 @@ import { SCREEN_PRESETS } from "@/lib/screen-presets";
 const SCREEN_FILTER_ORDER = ["IMAX", "4DX", "LED", "Dolby Atmos", "GLS", "Screen X", "VIP Cinema", "Normal screen"];
 
 function parseShowtimeDate(value) {
-  if (!value) return null;
-  const parsed = new Date(String(value).replace(" ", "T"));
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
+  return parseCinemaDateTime(value);
 }
 
 function getShowDateKey(value) {
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}/.test(value)) return value.slice(0, 10);
   const date = parseShowtimeDate(value);
   if (!date) return "";
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Bangkok", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(date);
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
 }
 
 function getScreenFilterLabel(show) {
@@ -45,6 +46,7 @@ export default function MovieDetails({ movieId }) {
   const [showtimesError, setShowtimesError] = useState("");
   const [posterFailed, setPosterFailed] = useState(false);
   const [selectedDate, setSelectedDate] = useState("");
+  const [selectedMonth, setSelectedMonth] = useState("");
   const [cinemaSearch, setCinemaSearch] = useState("");
   const [selectedScreenTypes, setSelectedScreenTypes] = useState([]);
   const [showScreenFilters, setShowScreenFilters] = useState(true);
@@ -68,7 +70,9 @@ export default function MovieDetails({ movieId }) {
         setMovie(movieData.movie);
         const nextShows = showResult.data?.showtimes || [];
         setShows(nextShows);
-        setSelectedDate(getShowDateKey(nextShows[0]?.start_at));
+        const firstDate = String(nextShows[0]?.screening_date || getShowDateKey(nextShows[0]?.start_at));
+        setSelectedDate(firstDate);
+        setSelectedMonth(firstDate.slice(0, 7));
         setShowtimesError(showResult.error?.message || "");
         setCinemaSearch("");
         setSelectedScreenTypes([]);
@@ -78,7 +82,18 @@ export default function MovieDetails({ movieId }) {
       .catch((err) => setError(err.message || "Could not load this movie."));
   }, [movieId]);
 
-  const availableDates = [...new Set(shows.map((show) => getShowDateKey(show.start_at)).filter(Boolean))];
+  const availableDates = [...new Set(shows.map((show) => String(show.screening_date || getShowDateKey(show.start_at))).filter(Boolean))].sort();
+  const availableMonths = [...new Set(availableDates.map((date) => date.slice(0, 7)))];
+  const activeMonth = availableMonths.includes(selectedMonth) ? selectedMonth : availableMonths[0] || "";
+  const visibleMonthDates = availableDates.filter((date) => date.slice(0, 7) === activeMonth);
+  const showtimeCountsByDate = new Map();
+  for (const show of shows) {
+    const date = String(show.screening_date || getShowDateKey(show.start_at));
+    const stats = showtimeCountsByDate.get(date) || { total: 0, bookable: 0 };
+    stats.total += 1;
+    if (Number(show.can_book) === 1) stats.bookable += 1;
+    showtimeCountsByDate.set(date, stats);
+  }
   const activeDate = availableDates.includes(selectedDate) ? selectedDate : availableDates[0] || "";
   const screenOptions = [...new Set(shows.map(getScreenFilterLabel))].sort((a, b) => {
     const aOrder = SCREEN_FILTER_ORDER.indexOf(a);
@@ -86,20 +101,30 @@ export default function MovieDetails({ movieId }) {
     return (aOrder < 0 ? SCREEN_FILTER_ORDER.length : aOrder) - (bOrder < 0 ? SCREEN_FILTER_ORDER.length : bOrder) || a.localeCompare(b);
   });
   const filteredShows = shows.filter((show) => {
-    const matchesDate = getShowDateKey(show.start_at) === activeDate;
+    const matchesDate = String(show.screening_date || getShowDateKey(show.start_at)) === activeDate;
     const query = cinemaSearch.trim().toLocaleLowerCase();
     const matchesCinema = !query || [show.cinema_name, show.city, show.auditorium_name].some((value) => String(value || "").toLocaleLowerCase().includes(query));
     const matchesScreen = !selectedScreenTypes.length || selectedScreenTypes.includes(getScreenFilterLabel(show));
     return matchesDate && matchesCinema && matchesScreen;
   });
-  const activeDateObject = activeDate ? new Date(`${activeDate}T12:00:00`) : null;
+  const activeDateObject = activeDate ? new Date(`${activeDate}T12:00:00+07:00`) : null;
   const todayKey = getShowDateKey(new Date());
   const hasFilters = Boolean(cinemaSearch.trim() || selectedScreenTypes.length || (activeDate && activeDate !== availableDates[0]));
 
   function resetShowtimeFilters() {
     setSelectedDate(availableDates[0] || "");
+    setSelectedMonth(availableMonths[0] || "");
     setCinemaSearch("");
     setSelectedScreenTypes([]);
+  }
+
+  function moveShowtimeMonth(offset) {
+    const index = availableMonths.indexOf(activeMonth);
+    const nextMonth = availableMonths[index + offset];
+    if (!nextMonth) return;
+    setSelectedMonth(nextMonth);
+    const firstVisibleDate = availableDates.find((date) => date.slice(0, 7) === nextMonth);
+    if (firstVisibleDate) setSelectedDate(firstVisibleDate);
   }
 
   function toggleScreenFilter(label) {
@@ -125,16 +150,18 @@ export default function MovieDetails({ movieId }) {
             {showtimesError ? <div className="notice notice-error">{showtimesError}</div> : shows.length ? <>
               <div className="showtime-filters">
                 <div className="showtime-date-heading">
-                  <span>{activeDateObject ? activeDateObject.toLocaleDateString([], { month: "short" }).toLocaleUpperCase() : "DATES"}</span>
+                  <div className="showtime-month-controls"><button type="button" className="showtime-month-arrow" aria-label="Previous month with screenings" disabled={availableMonths.indexOf(activeMonth) <= 0} onClick={() => moveShowtimeMonth(-1)}>‹</button><span>{activeMonth ? new Date(`${activeMonth}-01T12:00:00+07:00`).toLocaleDateString([], { month: "short", year: "numeric", timeZone: "Asia/Bangkok" }).toLocaleUpperCase() : "DATES"}</span><button type="button" className="showtime-month-arrow" aria-label="Next month with screenings" disabled={!activeMonth || availableMonths.indexOf(activeMonth) >= availableMonths.length - 1} onClick={() => moveShowtimeMonth(1)}>›</button></div>
                   {hasFilters && <button type="button" className="showtime-reset" onClick={resetShowtimeFilters}>Reset all</button>}
                 </div>
                 <div className="showtime-date-strip" role="group" aria-label="Choose a showtime date">
-                  {availableDates.map((dateKey) => {
-                    const date = new Date(`${dateKey}T12:00:00`);
+                  {visibleMonthDates.map((dateKey) => {
+                    const date = new Date(`${dateKey}T12:00:00+07:00`);
                     const isToday = dateKey === todayKey;
-                    const label = isToday ? "Today" : date.toLocaleDateString([], { weekday: "short" });
-                    return <button type="button" key={dateKey} className={`showtime-date-chip${activeDate === dateKey ? " active" : ""}`} aria-pressed={activeDate === dateKey} aria-label={`${label}, ${date.toLocaleDateString([], { month: "long", day: "numeric", year: "numeric" })}`} onClick={() => setSelectedDate(dateKey)}>
-                      <span>{label}</span><strong>{date.getDate()}</strong>
+                    const label = isToday ? "Today" : date.toLocaleDateString([], { weekday: "short", timeZone: "Asia/Bangkok" });
+                    const dayStats = showtimeCountsByDate.get(dateKey) || { total: 0, bookable: 0 };
+                    const unavailable = dayStats.bookable === 0;
+                    return <button type="button" key={dateKey} className={`showtime-date-chip${activeDate === dateKey ? " active" : ""}${unavailable ? " unavailable" : ""}`} aria-pressed={activeDate === dateKey} aria-label={`${label}, ${date.toLocaleDateString([], { month: "long", day: "numeric", year: "numeric", timeZone: "Asia/Bangkok" })}${unavailable ? ", no bookable showtimes" : `, ${dayStats.bookable} bookable showtimes`}`} onClick={() => setSelectedDate(dateKey)}>
+                      <span>{label}{unavailable && <svg className="showtime-date-lock" aria-hidden="true" viewBox="0 0 16 16"><rect x="3" y="7" width="10" height="8" rx="2"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></svg>}</span><strong>{Number(dateKey.slice(-2))}</strong>
                     </button>;
                   })}
                 </div>
@@ -150,11 +177,11 @@ export default function MovieDetails({ movieId }) {
                 {showScreenFilters && <div className="showtime-screen-filters" role="group" aria-label="Filter by screen type">
                   {screenOptions.map((label) => <button type="button" key={label} className={`showtime-screen-chip${selectedScreenTypes.includes(label) ? " active" : ""}`} aria-pressed={selectedScreenTypes.includes(label)} onClick={() => toggleScreenFilter(label)}>{label}</button>)}
                 </div>}
-                <p className="showtime-result-count" aria-live="polite">{filteredShows.length} {filteredShows.length === 1 ? "showtime" : "showtimes"}{activeDateObject ? ` on ${activeDateObject.toLocaleDateString([], { month: "short", day: "numeric" })}` : ""}</p>
+                <p className="showtime-result-count" aria-live="polite">{filteredShows.length} {filteredShows.length === 1 ? "showtime" : "showtimes"}{activeDateObject ? ` on ${activeDateObject.toLocaleDateString([], { month: "short", day: "numeric", timeZone: "Asia/Bangkok" })}` : ""}</p>
               </div>
               {filteredShows.length ? <div className="showtime-list">{filteredShows.map((show) => {
                 const canBook = Number(show.can_book) === 1;
-                const availabilityLabel = show.availability_status === "announced" ? "Coming soon" : show.availability_status === "booking_closed" ? "Booking closed" : "Booking open";
+                const availabilityLabel = show.availability_status === "announced" ? "Booking not open yet" : show.availability_status === "booking_closed" ? "Booking closed" : "Booking open";
                 return <article className="showtime-card" key={show.id}>
                   <div className="showtime-location"><CinemaPhoto url={show.cinema_photo_url} alt="" className="showtime-cinema-photo" /><div className="showtime-location-copy"><strong>{show.cinema_name}</strong><span>{show.city} · {show.auditorium_name} · {getScreenFilterLabel(show)}</span><span>{formatDateTime(show.start_at)}</span>{!canBook && <small className="showtime-availability-note">{availabilityLabel}{show.availability_status === "announced" && show.booking_opens_at ? ` · Opens ${formatDateTime(show.booking_opens_at)}` : ""}</small>}</div></div>
                   <div className="showtime-action"><span>From {formatMoney(show.min_price)}</span>{canBook ? <Link className="button button-small" href={`/book/${show.id}`}>Select seats</Link> : <span className="showtime-availability-badge">{availabilityLabel}</span>}</div>
@@ -168,4 +195,3 @@ export default function MovieDetails({ movieId }) {
     </div>
   );
 }
-

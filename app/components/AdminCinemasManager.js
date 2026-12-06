@@ -37,7 +37,13 @@ export default function AdminCinemasManager() {
     setFirstScreenType((current) => typeData.screenTypes.some((type) => type.id === current) ? current : typeData.screenTypes[0]?.id || "");
   }
 
-  useEffect(() => { load().catch((err) => setError(err.message)); }, []);
+  useEffect(() => {
+    let active = true;
+    Promise.resolve()
+      .then(() => active ? load() : undefined)
+      .catch((err) => { if (active) setError(err.message); });
+    return () => { active = false; };
+  }, []);
 
   async function submit(event) {
     event.preventDefault();
@@ -214,7 +220,7 @@ export default function AdminCinemasManager() {
         </section>}
         <label className="form-full">Cinema photo URL
           <input type="url" inputMode="url" placeholder="https://example.com/images/cinema.jpg" value={form.photo_url} onChange={(event) => { setFailedPhotoUrl(""); setForm({ ...form, photo_url: event.target.value }); }} />
-          <span className="field-help">Use a direct image URL. This photo appears on the Cinemas page and beside this cinema's showtimes.</span>
+          <span className="field-help">Use a direct image URL. This photo appears on the Cinemas page and beside this cinema&apos;s showtimes.</span>
         </label>
         {photoUrl && <div className="cinema-photo-editor form-full"><strong>Photo preview</strong><div className="cinema-photo-preview"><span className="cinema-photo-fallback" aria-hidden="true">◉</span>{!photoPreviewError && <img src={photoUrl} alt="Cinema photo preview" onError={() => setFailedPhotoUrl(photoUrl)} />}</div>{photoPreviewError && <p className="poster-preview-error">Could not load this image. Check that the URL opens the image itself.</p>}</div>}
         <div><button className="button">{editId ? "Save changes" : "Create cinema"}</button>{editId && <button type="button" className="button button-quiet admin-cancel" onClick={cancelEdit}>Cancel</button>}</div>
@@ -261,4 +267,3 @@ export default function AdminCinemasManager() {
     </section>
   </>;
 }
-

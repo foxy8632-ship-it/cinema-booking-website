@@ -9,4 +9,3 @@ export async function GET() {
     FROM cinemas c WHERE c.status = 'active' ORDER BY c.display_order, c.city, c.name, c.id`);
   return NextResponse.json({ cinemas });
 }
-

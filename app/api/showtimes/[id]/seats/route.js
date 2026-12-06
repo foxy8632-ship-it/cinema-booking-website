@@ -24,4 +24,3 @@ export async function GET(_request,context){
   return NextResponse.json({showtime:{...shows[0],can_book:Number(shows[0].can_book)===1},seats,layout:parseStoredSeatLayout(savedLayout[0]?.layout_json)});
  }catch{return jsonError("Could not load the seat map.",500)}
 }
-

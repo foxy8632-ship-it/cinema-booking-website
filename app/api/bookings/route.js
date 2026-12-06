@@ -77,4 +77,3 @@ export async function POST(request) {
     return jsonError("Could not hold those seats. Please try again.", 500);
   } finally { connection.release(); }
 }
-

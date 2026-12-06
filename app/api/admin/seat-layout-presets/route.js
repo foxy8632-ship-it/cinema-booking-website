@@ -53,4 +53,3 @@ export async function POST(request) {
     return jsonError("Could not save the seat layout preset.", 500);
   }
 }
-

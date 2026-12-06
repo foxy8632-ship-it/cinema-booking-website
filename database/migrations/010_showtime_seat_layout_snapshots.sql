@@ -9,4 +9,3 @@ CREATE TABLE IF NOT EXISTS showtime_seat_layouts (
   CONSTRAINT fk_showtime_seat_layout_showtime FOREIGN KEY (showtime_id)
     REFERENCES showtimes(id) ON DELETE CASCADE
 );
-

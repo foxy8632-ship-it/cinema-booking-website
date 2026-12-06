@@ -1,6 +1,14 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   poweredByHeader: false,
+  // Serialize Windows prerender writes and retry transient EPERM directory races.
+  ...(process.platform === "win32" ? {
+    experimental: {
+      cpus: 1,
+      staticGenerationRetryCount: 3,
+      workerThreads: true,
+    },
+  } : {}),
   async headers() {
     return [{
       source: "/:path*",
