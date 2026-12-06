@@ -39,7 +39,7 @@ export async function POST(request) {
       if (!customer) { await connection.rollback(); return jsonError("No active Customer account was found for that email.", 404); }
     }
     const marks = seatIds.map(() => "?").join(",");
-    const [seats] = await connection.execute(`SELECT id, row_label, seat_number, category, price FROM showtime_seats WHERE showtime_id = ? AND id IN (${marks}) AND status = 'available' FOR UPDATE`, [showtimeId, ...seatIds]);
+    const [seats] = await connection.execute(`SELECT id, row_label, seat_number, category, price FROM showtime_seats WHERE showtime_id = ? AND id IN (${marks}) AND status = 'available' AND layout_active=1 FOR UPDATE`, [showtimeId, ...seatIds]);
     if (seats.length !== seatIds.length) { await connection.rollback(); return jsonError("One or more seats are no longer available.", 409); }
     const [layoutRows] = await connection.execute("SELECT layout_json FROM showtime_seat_layouts WHERE showtime_id=?", [showtimeId]);
     const layout = parseStoredSeatLayout(layoutRows[0]?.layout_json);
