@@ -127,4 +127,3 @@ export async function PATCH(request, context) {
     return jsonError(err.code === "ER_DUP_ENTRY" ? "A screen with this name already exists at the cinema." : "Could not update cinema.", err.code === "ER_DUP_ENTRY" ? 409 : 500);
   } finally { connection.release(); }
 }
-

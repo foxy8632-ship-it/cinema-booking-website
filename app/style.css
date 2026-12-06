@@ -640,3 +640,64 @@ h3 { line-height: 1.22; }
 @media(max-width:760px){.seat-row-options{grid-template-columns:1fr 1fr}.seat-row-options label:last-child{grid-column:1/-1}.seat-aisle-card{grid-template-columns:1fr 1fr}.seat-aisle-card>strong{grid-column:1/-1;padding-bottom:0}.seat-aisle-card>button{justify-self:end}.screen-setting-card{grid-template-columns:1fr}.seat-layout-history .field-help{width:100%;margin-left:0}.seat-layout-name-fields{grid-template-columns:1fr}.seat-layout-preview{padding:12px}.seat-layout-preview-grid{min-width:100%}.seat-layout-preview-row{gap:5px}.seat-layout-preview-cells{gap:4px}.seat-preset-controls{grid-template-columns:1fr}.seat-preset-actions{align-items:stretch}.seat-preset-actions button{flex:1 1 45%}}
 @media(max-width:760px){.seat-bulk-filters,.showtime-bulk-filters,.showtime-availability-controls,.seat-bulk-common-settings{grid-template-columns:1fr}.seat-bulk-row-settings{grid-template-columns:repeat(2,minmax(0,1fr))}.seat-bulk-row-select{grid-column:1/-1}.showtime-bulk-toolbar{align-items:stretch}.showtime-bulk-toolbar button{flex:1 1 40%}.showtime-bulk-action-controls>label{flex:1 1 45%;min-width:125px}.showtime-hierarchy-screen{margin-left:8px}.showtime-hierarchy-row{margin-left:16px;align-items:start}.showtime-hierarchy-row .hierarchy-check>span{align-items:start;flex-direction:column}.showtime-hierarchy-heading{align-items:start;flex-wrap:wrap}.showtime-submit-actions{flex-direction:column}.schedule-group-list article button{margin-left:0}.show-date-range-controls>label{flex:1 1 44%}.showtime-bulk-preview{padding:10px}}
 
+#showtime-scheduler{scroll-margin-top:90px}
+.showtime-movie-select{display:grid;gap:7px;max-width:520px}
+.schedule-step-label{color:#33424e;font-size:.76rem;font-weight:800}
+.schedule-advanced-settings,.showtime-bulk-advanced{margin-top:12px;padding:11px 13px;border:1px solid #d7e0e8;border-radius:9px;background:#f8fafc}
+.schedule-advanced-settings summary,.showtime-bulk-advanced summary{color:#33424e;font-size:.76rem;font-weight:800;cursor:pointer}
+.schedule-advanced-settings[open] summary,.showtime-bulk-advanced[open] summary{margin-bottom:10px}
+.showtime-manager-heading{display:flex;align-items:end;justify-content:space-between;gap:16px;margin-bottom:12px}
+.showtime-manager-heading h2{margin-bottom:4px}
+.showtime-movie-filter{display:grid;gap:5px;min-width:min(320px,100%);color:#536372;font-size:.72rem;font-weight:800}
+.showtime-movie-filter select{min-width:0;min-height:40px;padding:8px 10px;border:1px solid #cbd4dc;border-radius:8px;background:#fff;color:#24313c}
+.showtime-movie-overview{display:grid;gap:12px;margin:12px 0;padding:15px;border:1px solid #d7e0e8;border-radius:11px;background:#f8fafc}
+.showtime-overview-title{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;color:#33424e}
+.showtime-overview-title strong{font-size:1rem}
+.showtime-overview-title span{color:#667582;font-size:.75rem}
+.showtime-overview-stats{display:flex;flex-wrap:wrap;gap:8px}
+.showtime-overview-stats span{padding:7px 9px;border:1px solid #d7e0e8;border-radius:8px;background:#fff;color:#667582;font-size:.68rem}
+.showtime-overview-stats strong{color:#253440;font-size:.85rem}
+.showtime-admin-calendar{margin:12px 0;padding:14px;border:1px solid #d7e0e8;border-radius:11px;background:#fff}
+.showtime-admin-calendar-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;color:#33424e;font-size:.9rem;font-weight:800}
+.showtime-admin-calendar-heading>div{display:flex;gap:5px}
+.showtime-admin-calendar>.all-dates{margin-bottom:9px}
+.showtime-admin-weekdays,.showtime-admin-date-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.showtime-admin-weekdays{margin-bottom:6px;color:#78848f;font-size:.65rem;font-weight:800;text-align:center}
+.showtime-admin-weekdays span{padding:4px}
+.showtime-admin-calendar-blank{min-height:73px}
+.showtime-admin-date{display:grid;align-content:start;justify-items:start;gap:4px;min-width:0;min-height:73px;padding:7px;border:1px solid #d7e0e8;border-radius:8px;color:#33424e;background:#fbfcfd;text-align:left}
+.showtime-admin-date>strong{font-size:.8rem}
+.showtime-admin-date>small{color:#78848f;font-size:.61rem}
+.showtime-admin-date .availability-tag{padding:3px 5px;font-size:.57rem}
+.showtime-admin-date.active{border-color:#176785;background:#e9f5f9;box-shadow:0 0 0 1px #176785}
+.showtime-admin-date.status-booking_open{background:#f1faf5}
+.showtime-admin-date.status-booking_closed,.showtime-admin-date.status-announced{background:#fff8e6}
+.showtime-admin-date.status-hidden{background:#f1f3f5}
+.showtime-admin-date.status-mixed{background:#f6f0ff}
+.showtime-admin-date.status-none{color:#78848f;background:#fbfcfd}
+.showtime-admin-date.all-dates{display:inline-flex;min-height:0;align-items:center;padding:7px 10px;font-size:.68rem;font-weight:800}
+.showtime-hierarchy-date{overflow:hidden;border:1px solid #d7e0e8;border-radius:10px;background:#fff}
+.showtime-hierarchy-date>.showtime-hierarchy-heading{background:#f8fafc}
+.showtime-hierarchy-date .showtime-hierarchy-cinema{margin:0 9px 8px 23px}
+.showtime-hierarchy-date .showtime-hierarchy-screen{margin-left:20px}
+.showtime-hierarchy-date .status-mixed{color:#65339a;background:#f5edff;border-color:#dfccf5}
+.showtime-quick-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:12px;border:1px solid #d7e0e8;border-radius:9px;background:#fff}
+.showtime-quick-actions>strong{margin-right:auto;color:#33424e;font-size:.78rem}
+.showtime-bulk-advanced{background:#fff}
+.showtime-bulk-action-controls .showtime-window-edit{display:grid;gap:5px;min-width:185px;color:#536372;font-size:.68rem;font-weight:700}
+.showtime-window-edit>label{display:flex;align-items:center;gap:5px}
+.showtime-window-edit input[type=checkbox]{width:15px;min-width:15px;height:15px;accent-color:#176785}
+.showtime-window-edit>input{min-height:37px;padding:7px 9px;border:1px solid #cbd4dc;border-radius:7px;background:white}
+.schedule-creation-preview{display:grid;gap:9px;padding:13px;border:1px solid #b8dce8;border-radius:10px;background:#f2f9fb}
+.schedule-creation-preview>div>strong{color:#176785;font-size:.82rem}
+.schedule-creation-preview .schedule-field-help{margin:4px 0 0}
+.schedule-creation-preview details summary{color:#33424e;font-size:.72rem;font-weight:800;cursor:pointer}
+.schedule-creation-preview-list{display:grid;gap:4px;max-height:240px;overflow:auto;margin-top:8px;padding:9px;border-radius:7px;background:#fff;color:#667582;font-size:.67rem}
+.showtime-date-heading .showtime-month-controls{display:flex;align-items:center;gap:8px}
+.showtime-month-arrow{width:29px;height:29px;border:1px solid #424650;border-radius:7px;color:#f5f5f6;background:#1b1d23;font-size:1.25rem;line-height:1}
+.showtime-month-arrow:disabled{opacity:.38;cursor:not-allowed}
+.showtime-date-chip.unavailable{color:#a2a4aa;border-color:#60616a;background:#191a1f}
+.showtime-date-chip.unavailable.active{color:#171717;border-color:var(--gold);background:#efb83d}
+.showtime-date-chip>span{display:flex;align-items:center;gap:4px}
+.showtime-date-lock{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.5}
+@media(max-width:760px){.showtime-manager-heading{align-items:stretch;flex-direction:column}.showtime-movie-filter{min-width:0}.showtime-admin-calendar{padding:9px}.showtime-admin-weekdays,.showtime-admin-date-grid{gap:3px}.showtime-admin-date{min-height:67px;padding:5px 3px}.showtime-admin-date .availability-tag{white-space:normal;line-height:1.1}.showtime-admin-date>small{font-size:.56rem}.showtime-admin-calendar-blank{min-height:67px}.showtime-admin-date-grid .showtime-admin-date{align-content:start}.showtime-quick-actions>strong{width:100%}.showtime-hierarchy-date .showtime-hierarchy-cinema{margin-left:7px}.showtime-hierarchy-date .showtime-hierarchy-screen{margin-left:7px}.showtime-bulk-action-controls .showtime-window-edit{flex:1 1 45%;min-width:125px}}

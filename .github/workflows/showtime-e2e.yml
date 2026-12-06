@@ -1,0 +1,75 @@
+name: Showtime E2E
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  showtime-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: "e2e-only-mysql-password"
+          MYSQL_DATABASE: cinema_booking_e2e
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pe2e-only-mysql-password"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_USER: root
+      DB_PASSWORD: "e2e-only-mysql-password"
+      DB_NAME: cinema_booking_e2e
+      DB_SSL: "false"
+      JWT_SECRET: "isolated-showtime-e2e-secret-value-only-for-disposable-ci"
+      ADMIN_NAME: Showtime E2E Admin
+      ADMIN_EMAIL: showtime-admin@example.test
+      ADMIN_PASSWORD: "E2E-Only-Admin-Password-2026!"
+      DEMO_PAYMENT_ENABLED: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Initialize isolated test database
+        run: |
+          cat > .env.local <<EOF
+          DB_HOST=${DB_HOST}
+          DB_PORT=${DB_PORT}
+          DB_USER=${DB_USER}
+          DB_PASSWORD=${DB_PASSWORD}
+          DB_NAME=${DB_NAME}
+          DB_SSL=${DB_SSL}
+          JWT_SECRET=${JWT_SECRET}
+          ADMIN_NAME=${ADMIN_NAME}
+          ADMIN_EMAIL=${ADMIN_EMAIL}
+          ADMIN_PASSWORD=${ADMIN_PASSWORD}
+          DEMO_PAYMENT_ENABLED=${DEMO_PAYMENT_ENABLED}
+          EOF
+          npm run db:init
+          npm run db:seed
+      - run: npm run build
+      - name: Run HTTP end-to-end workflows
+        env:
+          E2E_BASE_URL: http://127.0.0.1:3000
+        run: |
+          npm run start -- --hostname 127.0.0.1 > /tmp/cinema-booking-e2e.log 2>&1 &
+          echo $! > /tmp/cinema-booking-e2e.pid
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:3000/api/movies > /dev/null; then
+              break
+            fi
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:3000/api/movies > /dev/null
+          node scripts/e2e-showtimes.mjs

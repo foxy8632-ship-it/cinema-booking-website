@@ -66,4 +66,3 @@ export async function POST(request) {
     return jsonError(err.code === "ER_DUP_ENTRY" ? "A cinema with this name and city already exists." : "Could not save cinema. Check the Next.js terminal and database connection.", err.code === "ER_DUP_ENTRY" ? 409 : 503);
   } finally { connection?.release(); }
 }
-

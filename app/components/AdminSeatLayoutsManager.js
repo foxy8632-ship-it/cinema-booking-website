@@ -681,4 +681,3 @@ export default function AdminSeatLayoutsManager() {
     </section>}
   </>;
 }
-

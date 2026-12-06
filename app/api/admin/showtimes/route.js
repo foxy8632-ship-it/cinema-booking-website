@@ -34,7 +34,8 @@ export async function GET(request) {
       JOIN auditoriums a ON a.cinema_id = c.id LEFT JOIN screen_types st ON st.id = a.screen_type
       WHERE c.status = 'active' AND a.status = 'active' ORDER BY c.display_order, c.name, a.name`),
     pool.execute(`SELECT s.id, s.movie_id, s.cinema_id, s.auditorium_id, s.start_at, s.status, s.public_visibility, s.manual_booking_enabled, s.announcement_at, s.booking_opens_at, s.booking_closes_at, (${availabilityStatusSql()}) AS availability_status, m.title AS movie_title, c.name AS cinema_name, a.name AS auditorium_name,
-      (SELECT COUNT(*) FROM showtime_seats ss WHERE ss.showtime_id = s.id) AS seat_count
+      (SELECT COUNT(*) FROM showtime_seats ss WHERE ss.showtime_id = s.id) AS seat_count,
+      (SELECT COUNT(*) FROM bookings b WHERE b.showtime_id = s.id AND b.status IN ('pending','paid','checked_in')) AS reservation_count
       FROM showtimes s JOIN movies m ON m.id = s.movie_id JOIN cinemas c ON c.id = s.cinema_id JOIN auditoriums a ON a.id = s.auditorium_id
       WHERE s.status = 'scheduled'
       ORDER BY s.start_at DESC`),
@@ -81,6 +82,12 @@ export async function POST(request) {
     const movieRuntime = Number(movies[0].runtime_minutes || 120);
     if (!Number.isSafeInteger(movieRuntime) || movieRuntime < 1 || movieRuntime > 600) { await connection.rollback(); return jsonError("The movie runtime must be between 1 and 600 minutes."); }
     const runtime = movieRuntime + 20;
+    // Serialize all schedule writes for a screen so concurrent requests cannot
+    // both pass the same empty-slot conflict check.
+    const auditoriumIds = [...new Set(schedules.map((schedule) => schedule.auditoriumId))].sort((a, b) => a - b);
+    for (const auditoriumId of auditoriumIds) {
+      await connection.execute("SELECT id FROM auditoriums WHERE id = ? FOR UPDATE", [auditoriumId]);
+    }
     let createdCount = 0;
     let seatsCreated = 0;
     let skippedCount = 0;
@@ -109,7 +116,7 @@ export async function POST(request) {
         }
         const [conflicts] = await connection.execute(`SELECT id FROM showtimes WHERE auditorium_id = ? AND status = 'scheduled'
           AND start_at < DATE_ADD(STR_TO_DATE(?, '%Y-%m-%d %H:%i'), INTERVAL ? MINUTE)
-          AND end_at > STR_TO_DATE(?, '%Y-%m-%d %H:%i') LIMIT 1`, [schedule.auditoriumId, startAt, runtime, startAt]);
+          AND end_at > STR_TO_DATE(?, '%Y-%m-%d %H:%i') LIMIT 1 FOR UPDATE`, [schedule.auditoriumId, startAt, runtime, startAt]);
         if (conflicts.length) {
           skippedCount++;
           continue;

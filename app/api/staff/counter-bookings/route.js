@@ -92,4 +92,3 @@ export async function POST(request) {
   } catch { await connection.rollback(); return jsonError("Could not complete the counter booking.", 500); }
   finally { connection.release(); }
 }
-

@@ -57,4 +57,3 @@ export async function POST(request) {
     return jsonError(err.code === "ER_DUP_ENTRY" ? "A screen type with this name already exists." : "Could not add the screen type.", err.code === "ER_DUP_ENTRY" ? 409 : 500);
   }
 }
-

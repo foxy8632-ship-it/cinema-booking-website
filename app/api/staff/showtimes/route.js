@@ -15,4 +15,3 @@ export async function GET(request) {
     WHERE s.status = 'scheduled' AND s.start_at > NOW() AND (${availabilityStatusSql()})='booking_open' AND s.cinema_id = ? AND c.status = 'active' ORDER BY s.start_at LIMIT 30`, [user.assigned_cinema_id]);
   return NextResponse.json({ showtimes });
 }
-

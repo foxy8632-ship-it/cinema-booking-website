@@ -70,4 +70,3 @@ export async function DELETE(request, context) {
     connection.release();
   }
 }
-
