@@ -527,7 +527,8 @@ export default function AdminShowtimesManager() {
           <tbody>
             {screeningRows.map((row) => {
               const ids = row.showtimes.map((show) => Number(show.id));
-              const canManage = row.showtimes.some(isFutureShow);
+              const futureIds = row.showtimes.filter(isFutureShow).map((show) => Number(show.id));
+              const canManage = futureIds.length > 0;
               return <tr key={row.id}>
                 <td data-label="Date">{shortDateLabel(row.date)}</td>
                 <td data-label="Cinema">{row.cinema}</td>
@@ -542,6 +543,7 @@ export default function AdminShowtimesManager() {
                   <details className="screening-manage-details">
                     <summary>Manage individually</summary>
                     <div className="screening-individual-list">
+                      {futureIds.length > 1 && <div className="screening-group-bulk-actions"><strong>{futureIds.length} future showtimes in this group</strong><button className="screening-cancel-action" type="button" disabled={managementBusy} onClick={() => applyShowtimeAction(futureIds, "cancel")}>Cancel group</button></div>}
                       {row.showtimes.map((show) => {
                         const status = showAvailability(show);
                         const future = isFutureShow(show);
