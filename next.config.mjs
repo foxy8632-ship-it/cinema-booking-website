@@ -6,7 +6,7 @@ const nextConfig = {
     experimental: {
       cpus: 1,
       staticGenerationRetryCount: 3,
-      workerThreads: true,
+      workerThreads: false,
     },
   } : {}),
   async headers() {
@@ -23,3 +23,4 @@ const nextConfig = {
 };
 
 export default nextConfig;
+
