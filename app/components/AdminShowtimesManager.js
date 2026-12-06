@@ -234,13 +234,12 @@ export default function AdminShowtimesManager() {
       setFormError("Choose a date from today onward.");
       return;
     }
+    const [startYear, startMonth, startDay] = rangeStart.split("-").map(Number);
+    const [endYear, endMonth, endDay] = rangeEnd.split("-").map(Number);
+    const start = Date.UTC(startYear, startMonth - 1, startDay);
+    const end = Date.UTC(endYear, endMonth - 1, endDay);
     const additions = [];
-    const cursor = new Date(rangeStart + "T12:00:00+07:00");
-    const last = new Date(rangeEnd + "T12:00:00+07:00");
-    while (cursor <= last) {
-      additions.push(bangkokDateValue(cursor));
-      cursor.setDate(cursor.getDate() + 1);
-    }
+    for (let day = start; day <= end; day += 86_400_000) additions.push(new Date(day).toISOString().slice(0, 10));
     setSelectedDates((current) => [...new Set([...current, ...additions])].sort());
     setFormError("");
     setFormMessage("");
@@ -293,7 +292,7 @@ export default function AdminShowtimesManager() {
     if (!selectedDates.length) { setFormError("Add at least one screening date."); return; }
     if (!selectedScreenIds.length) { setFormError("Select at least one screen."); return; }
 
-    const schedules = selectedCinemaIds.flatMap((cinemaId) => (selectedAuditoriumIdsByCinema[cinemaId] || []).map((auditoriumId) => {
+    const scheduleDrafts = selectedCinemaIds.flatMap((cinemaId) => (selectedAuditoriumIdsByCinema[cinemaId] || []).map((auditoriumId) => {
       const auditorium = auditoriumsById.get(String(auditoriumId));
       const categories = categoriesForScreen(auditorium?.screen_type, auditorium?.auditorium_name, auditorium?.categories);
       const prices = pricesByAuditorium[auditoriumId] || defaultSeatPrices(auditorium?.screen_type, auditorium?.auditorium_name, auditorium?.categories);
@@ -314,8 +313,10 @@ export default function AdminShowtimesManager() {
         },
         invalidPrices: categories.some((category) => !Number.isSafeInteger(Number(prices[category.name])) || Number(prices[category.name]) <= 0 || Number(prices[category.name]) > 100000000),
       };
-    })).filter((schedule) => schedule.startAts.length > 0);
+    }));
 
+    if (scheduleDrafts.some((schedule) => !schedule.startAts.length)) { setFormError("Select at least one future showtime for every selected screen."); return; }
+    const schedules = scheduleDrafts;
     if (schedules.some((schedule) => schedule.invalidPrices)) { setFormError("Enter a positive whole-number price for every seat category on each selected screen."); return; }
     if (!schedules.length) { setFormError("No future showtimes are selected. Choose a later date or time."); return; }
 
