@@ -308,6 +308,55 @@ export default function AdminSeatLayoutsManager() {
     });
   }
 
+  function resizeRow(index, value) {
+    const row = layout.rows[index];
+    const target = Number(value);
+    if (!row || !Number.isSafeInteger(target) || target < 0 || target > 100) return false;
+    const difference = target - row.seats.length;
+    if (!difference) return true;
+    if (difference > 0) {
+      const category = layout.categories.find((item) => !item.paired) || layout.categories[0];
+      if (category.paired && difference % 2 !== 0) { setError(`Add or remove ${category.name} seats in pairs.`); return false; }
+      if (seatsCount + difference > 1800) { setError("A screen can have up to 1,800 seats."); return false; }
+      if (maxPosition(row) + difference > 120) { setError("A row can use grid positions 1 through 120."); return false; }
+      changeLayout((next) => {
+        const current = next.rows[index];
+        const usedNumbers = new Set(current.seats.map((seat) => Number(seat.number)));
+        for (let count = 0; count < difference; count += 1) {
+          let number = 1;
+          while (usedNumbers.has(number)) number += 1;
+          current.seats.push({ number, position: maxPosition(current) + 1, categoryId: category.id });
+          usedNumbers.add(number);
+        }
+      });
+      return true;
+    }
+
+    let toRemove = -difference;
+    const removed = new Set();
+    const sorted = [...row.seats].sort((a, b) => Number(b.position) - Number(a.position));
+    while (toRemove > 0) {
+      const singleSeat = sorted.find((seat) => !removed.has(Number(seat.number)) && !layout.categories.find((item) => item.id === seat.categoryId)?.paired);
+      if (singleSeat) {
+        removed.add(Number(singleSeat.number));
+        toRemove -= 1;
+        continue;
+      }
+      if (toRemove < 2) { setError("Seats in a paired class must be removed two at a time."); return false; }
+      const pairedSeat = sorted.find((seat) => !removed.has(Number(seat.number)));
+      const category = pairedSeat && layout.categories.find((item) => item.id === pairedSeat.categoryId);
+      const pair = category?.paired ? row.seats.filter((seat) => seat.categoryId === category.id && !removed.has(Number(seat.number))).sort((a, b) => Number(b.position) - Number(a.position)) : [];
+      if (pair.length < 2 || pair.length % 2 !== 0) { setError("Fix the paired seat selection before changing this row count."); return false; }
+      removed.add(Number(pair[0].number));
+      removed.add(Number(pair[1].number));
+      toRemove -= 2;
+    }
+    changeLayout((next) => {
+      next.rows[index].seats = next.rows[index].seats.filter((seat) => !removed.has(Number(seat.number)));
+    });
+    return true;
+  }
+
   function removeRow(index) {
     if (layout.rows.length <= 1) { setError("A screen must keep at least one row."); return; }
     if (!window.confirm(`Delete row ${layout.rows[index].label} from future showtimes?`)) return;
@@ -326,19 +375,6 @@ export default function AdminSeatLayoutsManager() {
       if (!row) return;
       if (field === "label") row.label = String(value).toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 4);
       else row[field] = Math.max(0, Math.min(field === "spacingAfter" ? 20 : 40, Number(value) || 0));
-    });
-  }
-
-  function addSeat(rowIndex) {
-    const row = layout.rows[rowIndex];
-    const category = layout.categories.find((item) => !item.paired) || layout.categories[0];
-    const count = category.paired ? 2 : 1;
-    if (maxPosition(row) + count > 120 || row.seats.length + count > 100) { setError("A row can use up to 100 seats across grid positions 1 through 120."); return; }
-    changeLayout((next) => {
-      const current = next.rows[rowIndex];
-      const usedNumbers = new Set(current.seats.map((seat) => Number(seat.number)));
-      let number = 1;
-      for (let index = 0; index < count; index += 1) { while (usedNumbers.has(number)) number += 1; current.seats.push({ number, position: maxPosition(current) + 1, categoryId: category.id }); usedNumbers.add(number++); }
     });
   }
 
@@ -559,7 +595,9 @@ export default function AdminSeatLayoutsManager() {
       setHasSavedLayout(true);
       setPast([]); setFuture([]);
       setCinemas((current) => current.map((cinema) => ({ ...cinema, auditoriums: cinema.auditoriums.map((item) => String(item.id) === selectedId ? { ...item, name: data.screenName, layout: clone(next), has_saved_layout: true } : item) })));
-      setMessage("Screen name and its named layout preset were saved. New showtimes use this layout; existing showtimes and bookings retain their original seats.");
+      const updated = Number(data.updatedShowtimeCount || 0);
+      const preserved = Number(data.preservedShowtimeCount || 0);
+      setMessage(`Saved. Updated ${updated} upcoming showtime${updated === 1 ? "" : "s"}${preserved ? `; kept ${preserved} showtime${preserved === 1 ? "" : "s"} with bookings or holds unchanged` : ""}.`);
     } catch (cause) { setError(cause.message); }
     finally { setSaving(false); }
   }
@@ -582,15 +620,18 @@ export default function AdminSeatLayoutsManager() {
     {layout && selectedScreen && <section className="admin-panel seat-layout-editor">
       <div className="seat-layout-editor-heading"><div className="seat-layout-title"><p className="eyebrow">SEAT LAYOUT</p><h2>{screenName || selectedScreen.name}</h2><span className="field-help">{hasSavedLayout && selectedScreen.layout?.presetName ? "Saved independently for this screen" : "Name and save this screen's layout preset."}</span></div>
         <div className="seat-layout-name-fields"><label>Screen name<input maxLength={100} value={screenName} onChange={(event) => updateScreenName(event.target.value)} /></label><label>Seat layout preset name<input maxLength={80} value={layout.presetName} onChange={(event) => updatePresetName(event.target.value)} /></label></div>
-        <div className="seat-layout-save"><button className="button button-small" disabled={saving || !dirty} onClick={save}>{saving ? "Saving..." : "Save screen layout"}</button></div>
+        <div className="seat-layout-save"><button className="button button-small" disabled={saving} onClick={save}>{saving ? "Saving..." : "Save and update upcoming shows"}</button></div>
       </div>
-      <div className="seat-layout-history"><button className="button button-small button-quiet" type="button" onClick={undo} disabled={!past.length}>Undo</button><button className="button button-small button-quiet" type="button" onClick={redo} disabled={!future.length}>Redo</button><button className="button button-small button-quiet" type="button" onClick={resetLayout} disabled={!dirty}>Reset layout</button><span className="field-help">{dirty ? "Draft has unsaved changes" : "All changes preview immediately"}</span></div>
-      <div className="seat-editor-tabs" role="tablist" aria-label="Seat layout settings">
-        <button type="button" role="tab" aria-selected={tab === "rows"} className={tab === "rows" ? "active" : ""} onClick={() => setTab("rows")}>Seat rows</button>
-        <button type="button" role="tab" aria-selected={tab === "bulk"} className={tab === "bulk" ? "active" : ""} onClick={() => setTab("bulk")}>Bulk tools</button>
-        <button type="button" role="tab" aria-selected={tab === "space"} className={tab === "space" ? "active" : ""} onClick={() => setTab("space")}>Aisles &amp; screen</button>
-        <button type="button" role="tab" aria-selected={tab === "categories"} className={tab === "categories" ? "active" : ""} onClick={() => setTab("categories")}>Seat categories &amp; prices</button>
-        <button type="button" role="tab" aria-selected={tab === "presets"} className={tab === "presets" ? "active" : ""} onClick={() => setTab("presets")}>Preset library ({presets.length})</button>
+      <p className="seat-layout-sync-note">Upcoming shows without bookings will use this layout. Shows with a booking or active hold keep their seats and layout unchanged.</p>
+      <div className="seat-layout-history"><button className="button button-small button-quiet" type="button" onClick={undo} disabled={!past.length}>Undo</button><button className="button button-small button-quiet" type="button" onClick={redo} disabled={!future.length}>Redo</button><button className="button button-small button-quiet" type="button" onClick={resetLayout} disabled={!dirty}>Reset layout</button><span className="field-help">{dirty ? "Unsaved changes" : "Changes preview immediately"}</span></div>
+      <div className="seat-editor-tabs">
+        <button type="button" aria-pressed={tab === "rows"} className={tab === "rows" ? "active" : ""} onClick={() => setTab("rows")}>Seat rows</button>
+        <details className="seat-editor-more-controls"><summary>More controls</summary><div className="seat-editor-more-buttons">
+          <button type="button" aria-pressed={tab === "bulk"} className={tab === "bulk" ? "active" : ""} onClick={() => setTab("bulk")}>Bulk tools</button>
+          <button type="button" aria-pressed={tab === "space"} className={tab === "space" ? "active" : ""} onClick={() => setTab("space")}>Aisles &amp; screen</button>
+          <button type="button" aria-pressed={tab === "categories"} className={tab === "categories" ? "active" : ""} onClick={() => setTab("categories")}>Seat classes &amp; prices</button>
+          <button type="button" aria-pressed={tab === "presets"} className={tab === "presets" ? "active" : ""} onClick={() => setTab("presets")}>Presets ({presets.length})</button>
+        </div></details>
       </div>
       <div className="seat-layout-preview">
         <div className="seat-layout-preview-grid" style={{ "--preview-screen-distance": `${screen.distance}px` }}>
@@ -620,17 +661,16 @@ export default function AdminSeatLayoutsManager() {
         <p className="field-help seat-preset-note">Screen layouts and library presets are saved separately. Editing this screen will not change the preset; updating a preset will not alter screens that already use it.</p>
       </div>}
       {tab === "rows" && <div className="seat-row-editor">
-        <div className="seat-row-editor-heading"><div><h3>Arrange seats by row</h3><p className="field-help">Margins and seat positions are measured in seat spaces. Blank spaces are walkways, never seats.</p></div><button className="button button-small" type="button" onClick={addRow}>Add row</button></div>
+        <div className="seat-row-editor-heading"><div><h3>Seats by row</h3><p className="field-help">Add a row, set its name and seat count, then open a row to change spacing or individual seats.</p></div><button className="button button-small" type="button" onClick={addRow}>Add row</button></div>
         {layout.rows.map((row, rowIndex) => <article className="seat-row-card" key={row.id}>
-          <div className="seat-row-card-heading"><label>Row label<input maxLength={4} value={row.label} onChange={(event) => updateRow(rowIndex, "label", event.target.value)} /></label><span>{row.seats.length} seats</span><div><button className="button button-small button-quiet" type="button" disabled={rowIndex === 0} onClick={() => moveRow(rowIndex, -1)} aria-label={`Move row ${row.label} up`}>Up</button><button className="button button-small button-quiet" type="button" disabled={rowIndex === layout.rows.length - 1} onClick={() => moveRow(rowIndex, 1)} aria-label={`Move row ${row.label} down`}>Down</button><button className="button button-small button-quiet" type="button" onClick={() => duplicateRow(rowIndex)}>Duplicate</button><button className="button button-small button-danger" type="button" onClick={() => removeRow(rowIndex)}>Remove row</button></div></div>
-          <div className="seat-row-options"><label>Left margin (seat spaces)<input type="number" min="0" max="40" value={row.leftMargin || 0} onChange={(event) => updateRow(rowIndex, "leftMargin", event.target.value)} /></label><label>Right margin (seat spaces)<input type="number" min="0" max="40" value={row.rightMargin || 0} onChange={(event) => updateRow(rowIndex, "rightMargin", event.target.value)} /></label><label>Space after row (row heights)<input type="number" min="0" max="20" step="0.5" value={row.spacingAfter || 0} onChange={(event) => updateRow(rowIndex, "spacingAfter", event.target.value)} /></label></div>
-          <div className="seat-row-card-seats">{[...row.seats].sort((a, b) => a.position - b.position).map((seat) => { const seatIndex = row.seats.indexOf(seat); return <div className="seat-layout-seat-card" key={`${row.id}-seat-${seatIndex}`}>
+          <div className="seat-row-card-heading"><label>Row name<input maxLength={4} value={row.label} onChange={(event) => updateRow(rowIndex, "label", event.target.value)} /></label><label className="seat-row-count-field">Seats<input key={`${row.id}-${row.seats.length}`} type="number" min="0" max="100" defaultValue={row.seats.length} onBlur={(event) => { if (!resizeRow(rowIndex, event.currentTarget.value)) event.currentTarget.value = String(row.seats.length); }} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} /></label><details className="seat-row-actions"><summary>Row actions</summary><div><button className="button button-small button-quiet" type="button" disabled={rowIndex === 0} onClick={() => moveRow(rowIndex, -1)}>Move up</button><button className="button button-small button-quiet" type="button" disabled={rowIndex === layout.rows.length - 1} onClick={() => moveRow(rowIndex, 1)}>Move down</button><button className="button button-small button-quiet" type="button" onClick={() => duplicateRow(rowIndex)}>Duplicate row</button><button className="button button-small button-danger" type="button" onClick={() => removeRow(rowIndex)}>Remove row</button></div></details></div>
+          <details className="seat-row-options-disclosure"><summary>Margins and row spacing</summary><div className="seat-row-options"><label>Left margin (seat spaces)<input type="number" min="0" max="40" value={row.leftMargin || 0} onChange={(event) => updateRow(rowIndex, "leftMargin", event.target.value)} /></label><label>Right margin (seat spaces)<input type="number" min="0" max="40" value={row.rightMargin || 0} onChange={(event) => updateRow(rowIndex, "rightMargin", event.target.value)} /></label><label>Space after row (row heights)<input type="number" min="0" max="20" step="0.5" value={row.spacingAfter || 0} onChange={(event) => updateRow(rowIndex, "spacingAfter", event.target.value)} /></label></div></details>
+          <details className="seat-row-seat-settings"><summary>Individual seat numbers and categories ({row.seats.length})</summary><div className="seat-row-card-seats">{[...row.seats].sort((a, b) => a.position - b.position).map((seat) => { const seatIndex = row.seats.indexOf(seat); return <div className="seat-layout-seat-card" key={`${row.id}-seat-${seatIndex}`}>
             <div className="seat-layout-seat-card-title"><span style={{ backgroundColor: categoryMap.get(seat.categoryId)?.color || "#58616f" }}></span><strong>{row.label}{seat.number}</strong><button className="icon-button" type="button" onClick={() => removeSeat(rowIndex, seatIndex)} aria-label={`Remove seat ${row.label}${seat.number}`}>Remove</button></div>
             <label>Seat number<input type="number" min="1" max="999" value={seat.number} onChange={(event) => updateSeat(rowIndex, seatIndex, "number", event.target.value)} /></label>
             <label>Grid position<input type="number" min="1" max="120" value={seat.position} onChange={(event) => updateSeat(rowIndex, seatIndex, "position", event.target.value)} /></label>
             <label>Category<select value={seat.categoryId} onChange={(event) => updateSeat(rowIndex, seatIndex, "categoryId", event.target.value)}>{layout.categories.map((category) => <option value={category.id} key={category.id}>{category.name} · {formatMoney(category.price || 0)}</option>)}</select></label>
-          </div>; })}</div>
-          <div className="seat-row-card-actions"><button className="button button-small button-quiet" type="button" onClick={() => addSeat(rowIndex)}>Add seat</button></div>
+          </div>; })}</div></details>
         </article>)}
       </div>}
       {tab === "bulk" && <div className="seat-bulk-editor">
@@ -677,7 +717,7 @@ export default function AdminSeatLayoutsManager() {
           <span>{used} seats use this category</span><button className="button button-small button-danger" type="button" disabled={used > 0 || layout.categories.length <= 1} title={used > 0 ? "Reassign seats before removing this category" : undefined} onClick={() => deleteCategory(category)}>Delete</button>
         </article>; })}
       </div>}
-      <div className="seat-layout-footer"><span className="field-help">{dirty ? "Unsaved changes" : hasSavedLayout ? "Layout saved" : "Default preset not saved yet"} · Existing showtime seats, IDs, prices, bookings, and reservations are preserved.</span><button className="button" disabled={saving || !dirty} onClick={save}>{saving ? "Saving..." : "Save layout"}</button></div>
+      <div className="seat-layout-footer"><span className="field-help">{dirty ? "Unsaved changes" : hasSavedLayout ? "Layout saved" : "Default layout not saved yet"} · Seat IDs and any bookings are retained.</span></div>
     </section>}
   </>;
 }
